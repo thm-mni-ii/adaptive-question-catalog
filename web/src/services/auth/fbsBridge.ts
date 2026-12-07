@@ -7,7 +7,6 @@ import { useBearerToken } from '@/composables/useBearerToken'
 // The only place that talks to the Feedbacksystem when the Fragenkatalog runs in its iframe.
 // Everything else just reads the token from useBearerToken.
 
-// Local Vite uses vite.config.ts; production uses window.AQC_CONFIG.
 const hostOrigin: string | undefined = fbsOrigin
 const providerId: string | undefined = fbsProviderId
 

@@ -1,4 +1,4 @@
-# Production image, built and tested in CI/CD; local web uses npm run dev.
+# Production image. Local development runs Vite on the host.
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package*.json ./

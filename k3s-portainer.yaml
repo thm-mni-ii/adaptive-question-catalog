@@ -1,26 +1,23 @@
-# Replace the FBS example domain and set the image tags before importing into Portainer.
-# Create aqc-secrets in this namespace first (see README).
+# Set the image tags before importing into Portainer.
+# Create and manage aqc-config and aqc-secrets separately in Portainer,
+# in the adaptive-question-catalog namespace. Keep them when redeploying.
+#
+# ConfigMap: aqc-config (replace the FBS example domain)
+# HOST: "0.0.0.0"
+# PORT: "3001"
+# MONGODB_DB_NAME: QCM_v2
+# JWT_JWKS_URI: https://fbs.example.org/oauth2/jwks
+# JWT_ISSUER: https://fbs.example.org
+# OIDC_TOKEN_URI: https://fbs.example.org/oauth2/token
+# OIDC_CLIENT_ID: adaptive-question-catalog
+# OIDC_REDIRECT_URIS: https://ikarus.mni.thm.de/aqc/oauth2/callback
+# FBS_HOST_ORIGIN: https://fbs.example.org
+# FBS_PROVIDER_ID: adaptive-question-catalog
+#
 apiVersion: v1
 kind: Namespace
 metadata:
   name: adaptive-question-catalog
----
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: aqc-config
-  namespace: adaptive-question-catalog
-data:
-  HOST: "0.0.0.0"
-  PORT: "3001"
-  MONGODB_DB_NAME: QCM_v2
-  JWT_JWKS_URI: https://fbs.example.org/oauth2/jwks
-  JWT_ISSUER: https://fbs.example.org
-  OIDC_TOKEN_URI: https://fbs.example.org/oauth2/token
-  OIDC_CLIENT_ID: adaptive-question-catalog
-  OIDC_REDIRECT_URIS: https://ikarus.mni.thm.de/aqc/oauth2/callback
-  FBS_HOST_ORIGIN: https://fbs.example.org
-  FBS_PROVIDER_ID: adaptive-question-catalog
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -71,8 +71,8 @@ const keepTokens = ({ accessToken, refreshToken }: FbsTokens) => {
 const authorizeUrl = async (state: string, verifier: string, extra: Record<string, string> = {}) => {
   const authority = fbsOrigin
   const clientId = fbsProviderId
-  if (!authority) throw new SignInSetupError('The Feedbacksystem address is not configured. For local development, set VITE_FBS_HOST_ORIGIN in web/vite.config.ts and restart Vite. In production, set FBS_HOST_ORIGIN in the Portainer configuration and roll out the web deployment.')
-  if (!clientId) throw new SignInSetupError('The Feedbacksystem provider ID is not configured. For local development, set VITE_FBS_PROVIDER_ID in web/vite.config.ts and restart Vite. In production, set FBS_PROVIDER_ID in the Portainer configuration and roll out the web deployment.')
+  if (!authority) throw new SignInSetupError('The Feedbacksystem address is not configured. Set JWT_ISSUER for the local Compose API or FBS_HOST_ORIGIN in the Portainer ConfigMap, then restart local Vite or the deployed web pod.')
+  if (!clientId) throw new SignInSetupError('Missing Feedbacksystem provider ID. Local Vite reads VITE_FBS_PROVIDER_ID from the Compose API setting OIDC_CLIENT_ID. In production, set FBS_PROVIDER_ID in the Portainer ConfigMap and restart the web pod.')
   let url: URL
   try {
     url = new URL('/oauth2/authorize', authority)

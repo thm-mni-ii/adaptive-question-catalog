@@ -1,6 +1,4 @@
-# Local API and database only. Run web locally with npm run dev.
-# Production uses k3s-portainer.yaml and Portainer secrets.
-# x-legacy-api-environment retains former v1 example values; v2 does not use them.
+# Local development. Production uses k3s-portainer.yaml and Portainer configuration.
 name: adaptive-question-catalog
 services:
   mongo:
@@ -19,7 +17,7 @@ services:
     environment:
       MONGODB_URL: mongodb://mongo:27017
       MONGODB_DB_NAME: QCM_v2
-      JWT_JWKS_URI: http://host.docker.internal:8080/oauth2/jwks
+      JWT_JWKS_URI: http://host.docker.internal:8083/oauth2/jwks
       JWT_ISSUER: http://localhost:8083
       OIDC_TOKEN_URI: http://host.docker.internal:8083/oauth2/token
       OIDC_TOKEN_HOST: localhost:8083
@@ -43,6 +41,3 @@ services:
 volumes:
   mongo-data: null
   api-node-modules: null
-x-legacy-api-environment:
-  JWT_SECRET: wwwa
-  MONGODB_URL: mongodb://mongo:27017/
