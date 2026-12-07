@@ -69,6 +69,7 @@ jobs:
         with:
           context: ./web
           file: ./web/Dockerfile
+          build-args: AQC_BASE_PATH=/aqc/
           push: true
           tags: ${{ steps.meta-web.outputs.tags }}
           labels: ${{ steps.meta-web.outputs.labels }}

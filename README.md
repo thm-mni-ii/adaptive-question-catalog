@@ -21,10 +21,10 @@ mit PKCE oder innerhalb des FBS per iFrame-Token-Bridge.
 Voraussetzungen sind Node.js 22 mit npm, Docker mit Docker Compose und für
 die Anmeldung eine laufende FBS-Instanz mit Web Shell und Identity-Service.
 Die lokale Konfiguration erwartet die FBS-Web-Shell unter
-`http://localhost:8083` und den Identity-Service unter `http://localhost:8080`.
+`http://localhost:8083`.
 Das FBS wird separat gemäß seiner eigenen Installationsanleitung eingerichtet.
 
-### 1. Backend und Datenbank mit Docker Compose starten
+### 1. API und MongoDB mit Docker Compose starten
 
 Im Root-Verzeichnis dieses Repositories:
 
@@ -33,10 +33,7 @@ docker compose up -d --build
 docker compose ps
 ```
 
-Compose baut API v2 und startet sie mit Hot Reload. Der Quellcode ist in den
-Container eingebunden; Node-Abhängigkeiten und MongoDB-Daten liegen in
-benannten Volumes. Die lokale MongoDB läuft ohne Passwortschutz und ist wie
-die API nur an die Loopback-Adresse des Hosts gebunden.
+Compose startet API und MongoDB mit lokalen Ports und benannten Volumes.
 
 | Dienst | Lokale Adresse |
 | --- | --- |
@@ -44,7 +41,9 @@ die API nur an die Loopback-Adresse des Hosts gebunden.
 | API-Healthcheck | http://localhost:3001/health |
 | MongoDB | `mongodb://localhost:27019`, Datenbank `QCM_v2` |
 
-Die Backend-Konfiguration steht in [docker-compose.yaml](docker-compose.yaml).
+Die lokale Konfiguration für API und Webfrontend steht in
+[docker-compose.yaml](docker-compose.yaml). Vite leitet `/api_v2` an die
+lokale API auf Port 3001 weiter.
 Aus dem API-Container wird das FBS über `host.docker.internal` erreicht;
 `JWT_ISSUER` bleibt die öffentliche FBS-Adresse `http://localhost:8083`.
 
@@ -57,9 +56,9 @@ docker compose down
 
 `docker compose down` behält die Datenbank-Volumes bei.
 
-### 2. Webprojekt starten
+### 2. Webfrontend lokal starten
 
-In einem weiteren Terminal, ausgehend vom Repository-Root:
+In einem zweiten Terminal im Repository:
 
 ```sh
 cd web
@@ -67,13 +66,8 @@ npm ci
 npm run dev
 ```
 
-Die Anwendung ist unter **http://localhost:8086** erreichbar. Vite leitet
-`/api_v2` an das Backend auf Port 3001 weiter. Port 8086 muss frei sein;
-Vite wechselt nicht automatisch auf einen anderen Port.
-
-Die öffentlichen Entwicklungseinstellungen stehen in
-[web/vite.config.ts](web/vite.config.ts). Nach Änderungen Vite neu starten.
-Für die lokale Entwicklung ist keine `.env`-Datei erforderlich.
+Das Frontend läuft unter http://localhost:8086/. Beim Start liest Vite die
+öffentliche FBS-Adresse und Client-ID aus der lokalen Compose-Konfiguration.
 
 ### 3. Anwendung im FBS registrieren
 
@@ -133,9 +127,10 @@ docker build -t aqc-web:local ./web
 Das Image baut das Frontend und liefert es anschließend mit nginx auf Port 80
 aus. nginx leitet `/api_v2/` an `api:3001` weiter; der Backend-Dienst muss im
 Container-Netzwerk unter diesem Namen erreichbar sein.
-Beim Containerstart schreibt `runtime-config.sh` die öffentlichen Variablen
-`FBS_HOST_ORIGIN` und `FBS_PROVIDER_ID` in `/config.js`. Beide müssen für die
-Zielumgebung gesetzt werden. Geheimnisse gehören nicht in die Webkonfiguration.
+Beim Containerstart erzeugt `runtime-config.sh` aus `FBS_HOST_ORIGIN` und
+`FBS_PROVIDER_ID` die öffentliche Browserkonfiguration `config.js`.
+In Produktion kommen beide Werte aus `aqc-config`. Änderungen werden nach
+einem Neustart des Web-Pods wirksam.
 
 ## Backend bauen
 
@@ -193,21 +188,33 @@ Die Produktion verwendet die durch CI/CD gebauten Images.
 
 1. Image-Pfade und Tags im Manifest setzen. Für reproduzierbare Deployments
    beide Images auf denselben veröffentlichten Commit-Tag festlegen.
-2. `aqc.example.org` und `fbs.example.org` durch die eigenen Domains ersetzen.
-   Die ConfigMap `aqc-config` enthält die öffentlichen FBS-, OIDC- und
-   Datenbankeinstellungen. `JWT_ISSUER` muss dem FBS-Aussteller entsprechen.
-3. Im Namespace `adaptive-question-catalog` über Portainer das Secret
+   Das veröffentlichte Web-Image wird mit dem Basispfad `/aqc/` gebaut.
+2. Der Ingress verwendet den bestehenden Host `ikarus.mni.thm.de` und den
+   Prefix `/aqc`. Die Traefik-Middleware `strip-aqc` entfernt den Prefix
+   beim Weiterleiten an nginx. Falls der Cluster einen anderen Host nutzt,
+   den Host im Ingress und `OIDC_REDIRECT_URIS` in `aqc-config` anpassen.
+3. In Portainer zuerst den Namespace `adaptive-question-catalog` anlegen,
+   falls er noch fehlt. Dort die ConfigMap `aqc-config` separat anlegen
+   oder die vorhandene weiterverwenden. Die Kommentare am Anfang des
+   Manifests zeigen die Schlüssel und Beispielwerte. Dort in Portainer die
+   produktive FBS-Adresse und die zum FBS-Eintrag passende Provider- und
+   Client-ID eintragen. `JWT_ISSUER` muss dem FBS-Aussteller entsprechen.
+   Im selben Namespace das Secret
    `aqc-secrets` mit `MONGO_USER`, `MONGO_PASSWORD` und `MONGODB_URL` anlegen.
    Die URL lautet `mongodb://<user>:<URL-kodiertes-passwort>@mongo:27017/?authSource=admin`
    und muss zu den MongoDB-Zugangsdaten passen. Bei `CONFIDENTIAL` zusätzlich
    `OIDC_CLIENT_SECRET` hinterlegen. Produktionsgeheimnisse bleiben in Portainer.
-4. DNS, TLS-Secret `aqc-tls` und passenden persistenten Speicher bereitstellen.
+4. Der Ingress setzt die vorhandene HTTPS-Konfiguration für den gemeinsamen
+   Host voraus. Passenden persistenten Speicher bereitstellen.
    Bei privaten Images den Registry-Zugang konfigurieren.
-5. Im produktiven FBS einen Provider mit der produktiven Entry-URL und
-   `https://<aqc-domain>/oauth2/callback` registrieren. Client-ID und Client-Typ
-   müssen zur API-Konfiguration passen.
-6. Das angepasste Manifest als Kubernetes-Stack in Portainer bereitstellen und
-   die Anmeldung direkt sowie über die FBS-Navigation prüfen.
+5. Im produktiven FBS die Entry-URL `https://ikarus.mni.thm.de/aqc/` und
+   die Redirect-URI `https://ikarus.mni.thm.de/aqc/oauth2/callback` für den
+   Provider eintragen. Client-ID und Client-Typ müssen zur API-Konfiguration
+   passen.
+6. Das Manifest in Portainer bereitstellen oder die bestehende Anwendung
+   aktualisieren. Bei der Umstellung von einem Manifest, das die ConfigMap
+   selbst angelegt hat, die vorhandenen Werte sichern und im Namespace
+   weiterverwenden. Die Anmeldung direkt und über die FBS-Navigation prüfen.
 
 Vor Updates die Datenbank sichern. Geänderte Secrets ändern keine bestehenden
 MongoDB-Benutzer. Nach Konfigurations- oder Imageänderungen die betroffenen

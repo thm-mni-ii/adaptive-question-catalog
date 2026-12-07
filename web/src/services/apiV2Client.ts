@@ -6,7 +6,7 @@ export function getAuthenticatedStudentId(): string {
   if (id == null) throw new Error('Bitte zuerst über das Feedbacksystem anmelden.')
   return String(id)
 }
-const apiV2 = axios.create({ baseURL: '/api_v2', timeout: 15000 })
+const apiV2 = axios.create({ baseURL: `${import.meta.env.BASE_URL}api_v2`, timeout: 15000 })
 apiV2.interceptors.request.use((config) => {
   const token = useAuthStore().token
   if (token) config.headers.Authorization = 'Bearer ' + token

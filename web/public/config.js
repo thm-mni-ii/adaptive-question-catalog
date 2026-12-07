@@ -1,1 +1,1 @@
-// Local Vite uses vite.config.ts; production containers replace this file.
+// Local Vite uses Compose environment variables. Production containers replace this file.

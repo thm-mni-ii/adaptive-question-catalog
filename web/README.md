@@ -49,7 +49,7 @@ See [Vite Configuration Reference](https://vitejs.dev/config/).
 Für das aktuelle Setup mit FBS-Anmeldung siehe die
 [Root-README](../README.md#lokale-entwicklung): Docker startet nur API und
 MongoDB; das Frontend läuft lokal über Vite. Öffentliche Dev-Werte stehen in
-`vite.config.ts`. Web-Produktionsimages werden in CI/CD gebaut und über
+`docker-compose.yaml`. Web-Produktionsimages werden in CI/CD gebaut und über
 `k3s-portainer.yaml` bereitgestellt.
 
 ```sh

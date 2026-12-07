@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
@@ -6,15 +7,21 @@ import vueJsx from '@vitejs/plugin-vue-jsx'
 import eslintPlugin from 'vite-plugin-eslint'
 import vuetify from 'vite-plugin-vuetify'
 
-// https://vitejs.dev/config/
-export default defineConfig(({ command }) => ({
+// The host-side dev server uses the same public FBS settings as the Compose API.
+function localFbsSettings() {
+  const root = fileURLToPath(new URL('../', import.meta.url))
+  const compose = execFileSync('docker', ['compose', 'config', '--format', 'json', 'api'], { cwd: root, encoding: 'utf8' })
+  const { JWT_ISSUER, OIDC_CLIENT_ID } = JSON.parse(compose).services.api.environment
+  return {
+    'import.meta.env.VITE_FBS_HOST_ORIGIN': JSON.stringify(JWT_ISSUER),
+    'import.meta.env.VITE_FBS_PROVIDER_ID': JSON.stringify(OIDC_CLIENT_ID)
+  }
+}
+
+export default defineConfig(({ command, isPreview }) => ({
   envDir: false,
-  // Public settings for the host dev server. Production uses /config.js from Portainer.
-  define: command === 'serve' ? {
-    'import.meta.env.VITE_FBS_HOST_ORIGIN': JSON.stringify('http://localhost:8083'),
-    'import.meta.env.VITE_FBS_PROVIDER_ID': JSON.stringify('adaptive-question-catalog')
-  } : {},
-  base: '/',
+  define: command === 'serve' && !isPreview ? localFbsSettings() : {},
+  base: process.env.AQC_BASE_PATH ?? '/',
   css: {
     postcss: {
       plugins: [
