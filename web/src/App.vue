@@ -31,7 +31,7 @@ const authStore = useAuthStore()
 function signOut() {
   forgetFeedbacksystemSession()
   authStore.clearToken()
-  window.location.assign('/login')
+  window.location.assign(`${import.meta.env.BASE_URL}login`)
 }
 const isAdmin = computed(() => authStore.decodedToken?.globalRole === 'ADMIN')
 </script>

@@ -1,5 +1,5 @@
-# Replace example domains and commit tags before importing into Portainer.
-# Create aqc-secrets and aqc-tls in this namespace first (see README).
+# Replace the FBS example domain and set the image tags before importing into Portainer.
+# Create aqc-secrets in this namespace first (see README).
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -18,7 +18,7 @@ data:
   JWT_ISSUER: https://fbs.example.org
   OIDC_TOKEN_URI: https://fbs.example.org/oauth2/token
   OIDC_CLIENT_ID: adaptive-question-catalog
-  OIDC_REDIRECT_URIS: https://aqc.example.org/oauth2/callback
+  OIDC_REDIRECT_URIS: https://ikarus.mni.thm.de/aqc/oauth2/callback
   FBS_HOST_ORIGIN: https://fbs.example.org
   FBS_PROVIDER_ID: adaptive-question-catalog
 ---
@@ -149,21 +149,30 @@ spec:
   selector: {app: aqc-web}
   ports: [{port: 80, targetPort: 80}]
 ---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: strip-aqc
+  namespace: adaptive-question-catalog
+spec:
+  stripPrefix:
+    prefixes:
+      - /aqc
+---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: aqc
   namespace: adaptive-question-catalog
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: adaptive-question-catalog-strip-aqc@kubernetescrd
 spec:
   ingressClassName: traefik
-  tls:
-    - hosts: [aqc.example.org]
-      secretName: aqc-tls
   rules:
-    - host: aqc.example.org
+    - host: ikarus.mni.thm.de
       http:
         paths:
-          - path: /
+          - path: /aqc
             pathType: Prefix
             backend:
               service:

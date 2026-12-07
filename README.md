@@ -193,19 +193,25 @@ Die Produktion verwendet die durch CI/CD gebauten Images.
 
 1. Image-Pfade und Tags im Manifest setzen. Für reproduzierbare Deployments
    beide Images auf denselben veröffentlichten Commit-Tag festlegen.
-2. `aqc.example.org` und `fbs.example.org` durch die eigenen Domains ersetzen.
-   Die ConfigMap `aqc-config` enthält die öffentlichen FBS-, OIDC- und
-   Datenbankeinstellungen. `JWT_ISSUER` muss dem FBS-Aussteller entsprechen.
+   Das veröffentlichte Web-Image wird mit dem Basispfad `/aqc/` gebaut.
+2. Der Ingress verwendet den bestehenden Host `ikarus.mni.thm.de` und den
+   Prefix `/aqc`. Die Traefik-Middleware `strip-aqc` entfernt den Prefix
+   beim Weiterleiten an nginx. Falls der Cluster einen anderen Host nutzt,
+   Host und `OIDC_REDIRECT_URIS` im Manifest anpassen. In der ConfigMap
+   `aqc-config` die FBS-Beispieldomain durch die produktive FBS-Domain
+   ersetzen. `JWT_ISSUER` muss dem FBS-Aussteller entsprechen.
 3. Im Namespace `adaptive-question-catalog` über Portainer das Secret
    `aqc-secrets` mit `MONGO_USER`, `MONGO_PASSWORD` und `MONGODB_URL` anlegen.
    Die URL lautet `mongodb://<user>:<URL-kodiertes-passwort>@mongo:27017/?authSource=admin`
    und muss zu den MongoDB-Zugangsdaten passen. Bei `CONFIDENTIAL` zusätzlich
    `OIDC_CLIENT_SECRET` hinterlegen. Produktionsgeheimnisse bleiben in Portainer.
-4. DNS, TLS-Secret `aqc-tls` und passenden persistenten Speicher bereitstellen.
+4. Der Ingress setzt die vorhandene HTTPS-Konfiguration für den gemeinsamen
+   Host voraus. Passenden persistenten Speicher bereitstellen.
    Bei privaten Images den Registry-Zugang konfigurieren.
-5. Im produktiven FBS einen Provider mit der produktiven Entry-URL und
-   `https://<aqc-domain>/oauth2/callback` registrieren. Client-ID und Client-Typ
-   müssen zur API-Konfiguration passen.
+5. Im produktiven FBS die Entry-URL `https://ikarus.mni.thm.de/aqc/` und
+   die Redirect-URI `https://ikarus.mni.thm.de/aqc/oauth2/callback` für den
+   Provider eintragen. Client-ID und Client-Typ müssen zur API-Konfiguration
+   passen.
 6. Das angepasste Manifest als Kubernetes-Stack in Portainer bereitstellen und
    die Anmeldung direkt sowie über die FBS-Navigation prüfen.
 

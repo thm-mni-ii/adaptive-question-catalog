@@ -9,12 +9,12 @@ import vuetify from 'vite-plugin-vuetify'
 // https://vitejs.dev/config/
 export default defineConfig(({ command }) => ({
   envDir: false,
-  // Public settings for the host dev server. Production uses /config.js from Portainer.
+  // Public settings for the host dev server. Production loads config.js at its base URL.
   define: command === 'serve' ? {
     'import.meta.env.VITE_FBS_HOST_ORIGIN': JSON.stringify('http://localhost:8083'),
     'import.meta.env.VITE_FBS_PROVIDER_ID': JSON.stringify('adaptive-question-catalog')
   } : {},
-  base: '/',
+  base: process.env.AQC_BASE_PATH ?? '/',
   css: {
     postcss: {
       plugins: [
