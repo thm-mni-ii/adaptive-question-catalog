@@ -11,8 +11,7 @@ mit PKCE oder innerhalb des FBS per iFrame-Token-Bridge.
 | Pfad | Inhalt |
 | --- | --- |
 | `web/` | Frontend und nginx-Produktionsimage |
-| `api/backend/v2/` | Aktuell verwendetes Backend |
-| `api/backend/` | Legacy-Backend; wird nicht durch Compose oder das Produktionsmanifest gestartet |
+| `api/backend/v2/` | Backend |
 | `docker-compose.yaml` | Lokale API und MongoDB |
 | `k3s-portainer.yaml` | Kubernetes-Manifest für Portainer / k3s |
 
@@ -139,7 +138,7 @@ Zielumgebung gesetzt werden. Geheimnisse gehören nicht in die Webkonfiguration.
 
 ## Backend bauen
 
-Das aktuelle Backend liegt in `api/backend/v2`. Ausgehend vom Repository-Root:
+Das Backend liegt in `api/backend/v2`. Ausgehend vom Repository-Root:
 
 ```sh
 cd api/backend/v2
@@ -166,20 +165,20 @@ Das Image enthält die kompilierte API mit Produktionsabhängigkeiten und starte
 `OIDC_TOKEN_URI`, `OIDC_CLIENT_ID` und `OIDC_REDIRECT_URIS`.
 `OIDC_CLIENT_SECRET` wird nur für einen `CONFIDENTIAL`-Client gesetzt.
 
-## Tests und CI/CD
+## Prüfungen und CI/CD
 
-Tests werden nach `npm ci` im jeweiligen Projektverzeichnis ausgeführt:
+Das Projekt hat keine automatisierten Tests. Geprüft werden Typen und Builds,
+nach `npm ci` im jeweiligen Projektverzeichnis:
 
 | Verzeichnis | Befehl | Prüfung |
 | --- | --- | --- |
-| `web/` | `npm test` | Frontend-Tests |
-| `web/` | `npm run type-check:tests` | Typprüfung der Tests |
-| `api/backend/v2/` | `npm test` | Backend-Tests mit isolierten Testdatenbanken |
+| `web/` | `npm run build` | Typprüfung und Build |
+| `web/` | `npm run type-check:evaluation` | Typprüfung des Auswahlvergleichs |
+| `api/backend/v2/` | `npm run build` | Typprüfung und Build |
 | `api/backend/v2/` | `npx --no-install tsc --noEmit -p tsconfig.seed.json` | Typprüfung des Seeds |
 
 Die [CI](.github/workflows/ci.yml) prüft bei Pull Requests sowie Pushes auf
-`main` und `dev` Tests, Typen, Web- und Backend-Builds einschließlich des
-Legacy-Backends sowie beide Produktionsimages.
+`main` und `dev` Typen, Web- und Backend-Build sowie beide Produktionsimages.
 Der [Publish-Workflow](.github/workflows/cd.yml) veröffentlicht bei Pushes auf
 `main` die Images `ghcr.io/<owner>/<repo>-api` und
 `ghcr.io/<owner>/<repo>-web`, jeweils als `latest` und

@@ -2,7 +2,6 @@ import { fileURLToPath, URL } from 'node:url'
 
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import vueJsx from '@vitejs/plugin-vue-jsx'
 import eslintPlugin from 'vite-plugin-eslint'
 import vuetify from 'vite-plugin-vuetify'
 
@@ -29,16 +28,10 @@ export default defineConfig(({ command }) => ({
           }
         }
       ]
-    },
-    preprocessorOptions: {
-      scss: {
-        additionalData: `@import "@/assets/settings.scss";`
-      }
     }
   },
   plugins: [
     vue(),
-    vueJsx(),
     eslintPlugin(),
     vuetify({
       autoImport: true
@@ -54,21 +47,10 @@ export default defineConfig(({ command }) => ({
     port: 8086,
     strictPort: true,
     proxy: {
-      '/api_v1': {
-        target: 'http://127.0.0.1:3000/',
-        changeOrigin: true,
-        secure: false
-      },
       '/api_v2': {
         target: 'http://127.0.0.1:3001/',
         changeOrigin: true,
         secure: false
-      },
-      '/core': {
-        target: 'https://127.0.0.1/',
-        changeOrigin: true,
-        secure: false,
-        rewrite: (path) => path.replace(/^\/core/, '/api/v1')
       }
     }
   }

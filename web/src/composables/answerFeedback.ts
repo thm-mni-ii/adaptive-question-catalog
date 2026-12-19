@@ -83,12 +83,18 @@ export function getAnswerOutcome(score: number): AnswerOutcome {
   return 'partial'
 }
 
+/**
+ * @param optionOrder IDs der Antworten in der gezeigten Reihenfolge. Aufgaben mischen ihre
+ * Antworten, die Auflösung muss sie an denselben Stellen zeigen.
+ */
 export function buildAnswerFeedback(
   answered: NextQuestion,
   score: number,
-  responsePayload: unknown
+  responsePayload: unknown,
+  optionOrder: number[] = []
 ): AnswerFeedback {
-  const { question, targetCompetency } = answered
+  const { targetCompetency } = answered
+  const question = withOptionOrder(answered.question, optionOrder)
   const isFillInTheBlanks = question.questionType === QuestionType.FillInTheBlanks
   const choiceConfiguration =
     question.questionType === QuestionType.Choice ? (question.questionConfiguration as Choice) : null
@@ -110,6 +116,20 @@ export function buildAnswerFeedback(
       question.questionType === QuestionType.Matching
         ? buildMatchingGroups(question.questionConfiguration as Matching, responsePayload)
         : null
+  }
+}
+
+function withOptionOrder(question: Question, optionOrder: number[]): Question {
+  if (question.questionType !== QuestionType.Choice || optionOrder.length === 0) return question
+  const configuration = question.questionConfiguration as Choice
+  const position = new Map(optionOrder.map((id, index) => [id, index]))
+  const positionOf = (id: number) => position.get(id) ?? optionOrder.length
+  return {
+    ...question,
+    questionConfiguration: {
+      ...configuration,
+      optionRows: [...configuration.optionRows].sort((a, b) => positionOf(a.id) - positionOf(b.id))
+    }
   }
 }
 

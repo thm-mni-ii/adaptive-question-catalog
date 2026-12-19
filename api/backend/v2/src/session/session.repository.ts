@@ -4,16 +4,10 @@ import {
   CompetencyState,
   StudySession,
   StudySessionCreate,
-  StudySessionInput,
   StudySessionReplace
 } from "./session.model";
 import { DEFAULT_STUDY_ALGORITHM_CONFIG } from "../studyConfiguration/studyAlgorithmConfig";
 
-/**
- * Mongo-Dokument für eine Session. Zeitstempel werden als `Date` gespeichert
- * (Mongo-nativ), aber beim Lesen/Schreiben zu/von `number` (Unix-Millis)
- * konvertiert, damit das Domänenmodell (`StudySession`) unverändert bleibt.
- */
 interface SessionDocument {
   studentId: string;
   courseId?: string | null;
@@ -95,11 +89,7 @@ export class SessionRepository {
     return toStudySession({ _id: result.insertedId, ...document } as WithId<SessionDocument>);
   }
 
-  /**
-   * Ersetzt den kompletten Session-Zustand (kein partielles Update), analog
-   * zum bisherigen Frontend-Verhalten (`saveSession` überschreibt den
-   * ganzen Datensatz). `studentId` und `id` bleiben unveränderlich.
-   */
+  /** Ersetzt den gesamten Zustand; `id` und `studentId` bleiben unverändert. */
   async replaceForStudent(
     id: string,
     studentId: string,

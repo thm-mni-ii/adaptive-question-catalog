@@ -3,71 +3,42 @@ import { ref } from 'vue'
 import type Question from '@/model/Question'
 import EditQuestion from '@/components/EditQuestion.vue'
 
-const editQuestionDialog = ref(false)
-
+const isOpen = ref(false)
 const question = ref<Question | undefined>()
-const isNew = ref<boolean>(true)
-const persist = ref<boolean>(true)
-const presetCompetencyIds = ref<string[] | undefined>(undefined)
+const editor = ref<InstanceType<typeof EditQuestion>>()
+let resolvePromise: ((result: Question | false) => void) | undefined
 
-// Promise resolve
-const resolvePromise = ref<Function | undefined>(undefined)
-
-/**
- * @param editQuestion Zu bearbeitende Aufgabe, oder undefined für "neu erstellen".
- * @param options.persist Ob beim Speichern der echte Backend-Call ausgeführt wird
- * (default true). Auf false setzen, wenn die Aufgabe nur lokal (z.B. im Kompetenzgraph)
- * verwaltet wird und im Backend nicht existiert.
- * @param options.presetCompetencyIds Vorbelegte Kompetenz-IDs für eine neue Aufgabe,
- * z.B. wenn "Aufgabe zu dieser Kompetenz hinzufügen" aus dem Kompetenz-Panel
- * aufgerufen wird. Wird nur beim Neuanlegen berücksichtigt.
- */
-const openDialog = (
-  editQuestion?: Question,
-  options?: { persist?: boolean; presetCompetencyIds?: string[] }
-) => {
-  if (editQuestion) {
-    question.value = editQuestion
-    isNew.value = false
-  } else {
-    question.value = undefined
-    isNew.value = true
-  }
-
-  persist.value = options?.persist ?? true
-  presetCompetencyIds.value = editQuestion ? undefined : options?.presetCompetencyIds
-  editQuestionDialog.value = true
-
+const openDialog = (editQuestion?: Question): Promise<Question | false> => {
+  question.value = editQuestion
+  isOpen.value = true
   return new Promise((resolve) => {
-    resolvePromise.value = resolve
+    resolvePromise = resolve
   })
 }
 
-const _confirm = (updatedQuestion: Question) => {
-  editQuestionDialog.value = false
-  resolvePromise.value && resolvePromise.value(updatedQuestion)
+const close = (result: Question | false) => {
+  isOpen.value = false
+  resolvePromise?.(result)
 }
 
-const _cancel = () => {
-  editQuestionDialog.value = false
-  resolvePromise.value && resolvePromise.value(false)
+const cancel = async () => {
+  if (await editor.value?.confirmDiscard()) close(false)
 }
 
-// define expose
-defineExpose({
-  openDialog
-})
+defineExpose({ openDialog })
 </script>
 
 <template>
-  <v-dialog v-model="editQuestionDialog">
-    <EditQuestion
-      :input-question="question"
-      :is-new="isNew"
-      :persist="persist"
-      :preset-competency-ids="presetCompetencyIds"
-      @cancel="_cancel"
-      @update="_confirm"
-    ></EditQuestion>
+  <!-- Nicht durch Klick daneben schließbar, damit keine Eingaben verloren gehen. -->
+  <v-dialog v-model="isOpen" persistent scrollable max-width="960">
+    <div class="overflow-y-auto">
+      <EditQuestion
+        ref="editor"
+        :input-question="question"
+        :is-new="!question"
+        @cancel="cancel"
+        @update="close"
+      />
+    </div>
   </v-dialog>
 </template>

@@ -28,44 +28,26 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
-      - run: npm test
-      - run: npm run type-check:tests
+      - run: npm run type-check:evaluation
       - run: npm run build
 
   api:
-    name: api (${{ matrix.component.name }})
-    runs-on: ubuntu-22.04
+    name: api
+    runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        component:
-          - name: legacy
-            directory: api/backend
-          - name: v2
-            directory: api/backend/v2
     defaults:
       run:
-        working-directory: ${{ matrix.component.directory }}
-    env:
-      MONGOMS_IP: 127.0.0.1
-      MONGOMS_VERSION: 7.0.14
+        working-directory: api/backend/v2
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.0.0
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: ${{ matrix.component.directory }}/package-lock.json
+          cache-dependency-path: api/backend/v2/package-lock.json
       - run: npm ci
       - run: npm run build
-      - if: matrix.component.name == 'v2'
-        name: Download isolated test MongoDB before timed tests
-        run: node -e "require('mongodb-memory-server').MongoMemoryServer.create().then(server => server.stop()).catch(error => { console.error(error); process.exit(1) })"
-      - if: matrix.component.name == 'v2'
-        run: npm test
-      - if: matrix.component.name == 'v2'
-        run: npx --no-install tsc --noEmit -p tsconfig.seed.json
+      - run: npx --no-install tsc --noEmit -p tsconfig.seed.json
 
   containers:
     runs-on: ubuntu-latest

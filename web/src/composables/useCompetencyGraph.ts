@@ -1,9 +1,10 @@
-import { ref, computed } from 'vue'
+import { ref, computed, type Ref } from 'vue'
 import * as vNG from 'v-network-graph'
 import { ForceLayout } from 'v-network-graph/lib/force-layout'
 import type { ForceNodeDatum, ForceEdgeDatum } from 'v-network-graph/lib/layouts/force'
-import type { Competency, CompetencyPrerequisite, Question } from '@/model/types'
+import type { Competency, Question } from '@/model/types'
 import { competencyGraphPalette } from '@/plugins/vuetify'
+import { getCourseById } from '@/composables/course.mock'
 import { getQuestionCompetencyIds } from '@/composables/qMatrix'
 
 interface Course {
@@ -27,10 +28,40 @@ export interface CompetencyGraphEdgeData {
   width?: number
 }
 
-// Layout Constants
-const BASE_R = 30
-const STEP_R = 30
+/** Ab dieser Zoomstufe ist genug Platz für die Namen aller Unterkompetenzen. */
+const SUB_LABEL_ZOOM = 0.8
+
+/**
+ * Kurs und Hauptkompetenzen sind immer beschriftet. Unterkompetenzen kommen beim
+ * Hineinzoomen dazu oder wenn sie selbst aktiv sind (ausgewählt oder unter dem
+ * Mauszeiger), Aufgaben nur, wenn sie aktiv sind.
+ */
+function isGraphLabelVisible(
+  node: CompetencyGraphNodeData,
+  zoomLevel: number,
+  activeNodeIds: (string | null)[]
+): boolean {
+  if (node.type === 'course' || node.type === 'competency-root') return true
+  if (activeNodeIds.includes(node.data.id)) return true
+  return node.type !== 'question' && zoomLevel >= SUB_LABEL_ZOOM
+}
+
+// Startpositionen entsprechen den Zielabständen der Simulation, sonst verhaken sich
+// die Äste nahe am Kurs und überlagern sich.
+const BASE_R = 170
+const STEP_R = 80
 const Q_OFFSET = 30
+
+const NARROW_LABEL_LENGTH = 16
+
+/**
+ * Die Beschriftungen sind breit und flach, auf einem Kreis lägen sie übereinander.
+ * Der Graph wird deshalb in die Breite gezogen, in schmalen Ansichten in die Höhe.
+ */
+const graphStretch = (narrow: boolean) =>
+  narrow
+    ? { x: 1.15, y: 1.7 }
+    : { x: Math.min(2.7, Math.max(1.4, (window.innerWidth - 40) / 420)), y: 1 }
 
 function cloneCompetency(competency: Competency): Competency {
   return {
@@ -53,9 +84,16 @@ function cloneQuestion(question: Question): Question {
 
 export function useCompetencyGraph(
   initialCompetencies: Competency[],
-  initialQuestions: Question[]
+  initialQuestions: Question[],
+  options: {
+    /** Eigene Farbe je Kompetenz, zum Beispiel für den Lernstand. */
+    competencyColor?: (competency: Competency) => string | undefined
+    /** Aus, wenn der Graph auf einer Seite liegt, die selbst gescrollt wird. */
+    wheelZoom?: boolean
+    /** Hochkant anordnen und lange Namen kürzen. */
+    narrow?: Ref<boolean>
+  } = {}
 ) {
-  // ─── State ────────────────────────────────────────────────────────────
   const course = ref<Course>({
     id: 'course1',
     name: 'Kurs',
@@ -65,20 +103,15 @@ export function useCompetencyGraph(
   const competencies = ref<Competency[]>(initialCompetencies.map(cloneCompetency))
   const questions = ref<Question[]>(initialQuestions.map(cloneQuestion))
   const selectedNodeId = ref<string | null>(course.value.id)
+  const hoveredNodeId = ref<string | null>(null)
   const zoomLevel = ref(1)
 
-  // ─── Helper Functions ────────────────────────────────────────────────
   const getCompetency = (id: string): Competency | undefined =>
     competencies.value.find((c) => c.id === id)
 
   const rootCompetencies = computed(() =>
     competencies.value.filter((c) => !c.parentId || !getCompetency(c.parentId))
   )
-
-  const getCompetencyColor = (comp?: Competency): string => {
-    if (!comp) return competencyGraphPalette.chipFallback
-    return competencyGraphPalette.accent
-  }
 
   function getCompetencyDepth(compId: string): number {
     const comp = competencies.value.find((c) => c.id === compId)
@@ -94,48 +127,6 @@ export function useCompetencyGraph(
   const childCompetencies = (parentId: string): Competency[] =>
     competencies.value.filter((c) => c.parentId === parentId)
 
-  const clampMastery = (value: number): number => Math.min(1, Math.max(0, value))
-
-  const hasPrerequisitePath = (
-    sourceCompetencyId: string,
-    targetCompetencyId: string,
-    visited = new Set<string>()
-  ): boolean => {
-    if (sourceCompetencyId === targetCompetencyId) {
-      return true
-    }
-
-    if (visited.has(sourceCompetencyId)) {
-      return false
-    }
-
-    visited.add(sourceCompetencyId)
-    const sourceCompetency = getCompetency(sourceCompetencyId)
-
-    return (sourceCompetency?.prerequisites ?? []).some(
-      (prerequisite) =>
-        prerequisite.competencyId === targetCompetencyId ||
-        hasPrerequisitePath(prerequisite.competencyId, targetCompetencyId, visited)
-    )
-  }
-
-  const getAvailablePrerequisites = (competencyId: string): Competency[] =>
-    competencies.value.filter(
-      (competency) =>
-        competency.id !== competencyId && !hasPrerequisitePath(competency.id, competencyId)
-    )
-
-  const questionsWithCompetency = (compId: string): Question[] =>
-    questions.value.filter((q) => getQuestionCompetencyIds(q).includes(compId))
-
-  const nodeIcon = (type?: string) => {
-    if (type === 'course') return 'mdi-school'
-    if (type?.startsWith('competency-root')) return 'mdi-brain'
-    if (type?.startsWith('competency-sub')) return 'mdi-puzzle'
-    return 'mdi-help-circle'
-  }
-
-  // ─── Graph Nodes ──────────────────────────────────────────────────────
   const graphNodes = computed<Record<string, CompetencyGraphNodeData>>(() => {
     const nodes: Record<string, CompetencyGraphNodeData> = {}
 
@@ -149,7 +140,7 @@ export function useCompetencyGraph(
 
     competencies.value.forEach((c) => {
       const depth = getCompetencyDepth(c.id)
-      const color = getCompetencyColor(c)
+      const color = options.competencyColor?.(c) ?? competencyGraphPalette.accent
 
       nodes[c.id] = {
         name: c.name,
@@ -174,7 +165,6 @@ export function useCompetencyGraph(
     return nodes
   })
 
-  // ─── Graph Edges ──────────────────────────────────────────────────────
   const graphEdges = computed<Record<string, CompetencyGraphEdgeData>>(() => {
     const edges: Record<string, CompetencyGraphEdgeData> = {}
     const competencyIds = new Set(competencies.value.map((competency) => competency.id))
@@ -221,7 +211,6 @@ export function useCompetencyGraph(
     return edges
   })
 
-  // ─── Layout ───────────────────────────────────────────────────────────
   function layoutCompetencyRecursive(
     compId: string,
     parentPos: { x: number; y: number } | null,
@@ -260,13 +249,15 @@ export function useCompetencyGraph(
 
     nodes[course.value.id] = { x: 0, y: 0, fixed: true }
 
-    const rootComps = competencies.value.filter((c) => !c.parentId)
+    const rootComps = rootCompetencies.value
+    const stretch = graphStretch(options.narrow?.value ?? false)
     rootComps.forEach((rc, ri) => {
       const angle = (ri / rootComps.length) * 2 * Math.PI - Math.PI / 2
       const sector = (2 * Math.PI) / rootComps.length
       const rootPos = {
-        x: BASE_R * Math.cos(angle),
-        y: BASE_R * Math.sin(angle)
+        x: BASE_R * stretch.x * Math.cos(angle),
+        // Schmal lägen Nachbarn auf gleicher Höhe mit ihren Namen übereinander.
+        y: BASE_R * stretch.y * Math.sin(angle) * (options.narrow?.value && ri % 2 ? 0.82 : 1)
       }
       layoutCompetencyRecursive(rc.id, rootPos, angle, sector, nodes)
     })
@@ -295,8 +286,8 @@ export function useCompetencyGraph(
         const qAngle =
           qs.length > 1 ? baseAngle - spread / 2 + (spread * qi) / (qs.length - 1) : baseAngle
         nodes[q.id] = {
-          x: questionR * Math.cos(qAngle),
-          y: questionR * Math.sin(qAngle)
+          x: questionR * stretch.x * Math.cos(qAngle),
+          y: questionR * stretch.y * Math.sin(qAngle)
         }
       })
     })
@@ -304,26 +295,52 @@ export function useCompetencyGraph(
     return { nodes }
   })
 
-  // ─── Graph Configs ────────────────────────────────────────────────────
   const configs = vNG.defineConfigs<CompetencyGraphNodeData, CompetencyGraphEdgeData>({
     view: {
       onBeforeInitialDisplay: async () => {
         return new Promise((resolve) => setTimeout(resolve, 400))
       },
       autoPanAndZoomOnLoad: 'fit-content',
-      fitContentMargin: '2%',
+      mouseWheelZoomEnabled: options.wheelZoom ?? true,
+      // Oben liegen die Schaltflächen über dem Graphen.
+      fitContentMargin: { top: 64, left: '6%', right: '6%', bottom: 40 },
       layoutHandler: new ForceLayout({
         positionFixedByDrag: false,
         positionFixedByClickWithAltKey: true,
         createSimulation: (d3, nodes, edges) => {
           const forceLink = d3.forceLink<ForceNodeDatum, ForceEdgeDatum>(edges).id((d: any) => d.id)
+          const nodeOf = (end: unknown) =>
+            graphNodes.value[typeof end === 'string' ? end : (end as ForceNodeDatum).id]
+          const linkDistance = (edge: ForceEdgeDatum) =>
+            nodeOf(edge.target)?.type === 'question' ? Q_OFFSET : STEP_R
+          // Hauptkompetenzen hält ihr Platz auf der Ellipse, nicht der Abstand zum Kurs.
+          const linkStrength = (edge: ForceEdgeDatum) =>
+            nodeOf(edge.source)?.type === 'course' ? 0 : 1
+          const home = layouts.value.nodes ?? {}
+          const homeStrength = (node: ForceNodeDatum) =>
+            nodeOf(node.id)?.type === 'competency-root' ? 0.6 : 0
           const simulation = d3
             .forceSimulation(nodes)
-            .force('edge', forceLink.distance(40).strength(0.5))
-            .force('charge', d3.forceManyBody().strength(-800))
+            .force('edge', forceLink.distance(linkDistance).strength(linkStrength))
+            .force(
+              'x',
+              d3.forceX<ForceNodeDatum>((node: ForceNodeDatum) => home[node.id]?.x ?? 0).strength(homeStrength)
+            )
+            .force(
+              'y',
+              d3.forceY<ForceNodeDatum>((node: ForceNodeDatum) => home[node.id]?.y ?? 0).strength(homeStrength)
+            )
+            // Aufgaben stoßen nur schwach ab: Sie sind in der Überzahl und würden sonst
+            // die Äste der Hauptkompetenzen ineinanderschieben.
+            .force(
+              'charge',
+              d3
+                .forceManyBody()
+                .strength((d: any) => (nodeOf(d)?.type === 'question' ? -60 : -400))
+            )
             .force(
               'collide',
-              d3.forceCollide().radius((d: any) => d.radius + 15)
+              d3.forceCollide().radius((d: any) => (nodeOf(d)?.radius ?? 0) + 15)
             )
             .force('center', d3.forceCenter().strength(0.05))
             .alphaMin(0.001)
@@ -334,7 +351,7 @@ export function useCompetencyGraph(
       })
     },
     node: {
-      selectable: true,
+      selectable: 1,
       normal: {
         color: (n) => n.color,
         radius: (n) => n.radius
@@ -343,7 +360,12 @@ export function useCompetencyGraph(
         color: (n) => n.color
       },
       label: {
-        visible: (n) => n.type !== 'question',
+        text: (n) =>
+          options.narrow?.value && n.name.length > NARROW_LABEL_LENGTH
+            ? `${n.name.slice(0, NARROW_LABEL_LENGTH - 1).trimEnd()}…`
+            : n.name,
+        visible: (n) =>
+          isGraphLabelVisible(n, zoomLevel.value, [selectedNodeId.value, hoveredNodeId.value]),
         direction: 'south',
         background: {
           visible: true,
@@ -367,26 +389,31 @@ export function useCompetencyGraph(
     }
   })
 
-  // ─── Event Handlers ───────────────────────────────────────────────────
   const eventHandlers: vNG.EventHandlers = {
     'node:click': ({ node }) => {
       selectedNodeId.value = node
+    },
+    // Ein Klick ins Leere schließt die Details.
+    'view:click': () => selectCourse(),
+    'node:pointerover': ({ node }) => {
+      hoveredNodeId.value = node
+    },
+    'node:pointerout': () => {
+      hoveredNodeId.value = null
     }
   }
 
-  // ─── Computed ─────────────────────────────────────────────────────────
   const selectedNode = computed(() =>
     selectedNodeId.value ? graphNodes.value[selectedNodeId.value] : null
   )
 
-  // ─── Actions ──────────────────────────────────────────────────────────
   const setGraphData = (
     courseId: string,
     newCompetencies: Competency[],
     newQuestions: Question[]
   ) => {
     const previousSelection = selectedNodeId.value
-    course.value = { id: courseId, name: `Kurs ${courseId}`, description: '' }
+    course.value = { id: courseId, name: getCourseById(courseId)?.name ?? `Kurs ${courseId}`, description: '' }
     competencies.value = newCompetencies.map(cloneCompetency)
     questions.value = newQuestions.map(cloneQuestion)
     const availableNodeIds = new Set([
@@ -398,212 +425,23 @@ export function useCompetencyGraph(
       previousSelection && availableNodeIds.has(previousSelection) ? previousSelection : courseId
   }
 
-  const deleteQuestion = (id: string) => {
-    questions.value = questions.value.filter((q) => q.id !== id)
-    if (selectedNodeId.value === id) selectedNodeId.value = null
-  }
-
-  const updateQuestion = (updatedQuestion: Question) => {
-    questions.value = questions.value.map((q) =>
-      q.id === updatedQuestion.id ? updatedQuestion : q
-    )
-  }
-
-  /**
-   * Fügt eine Aufgabe zum aktuellen Graph-Zustand hinzu. Ergänzt
-   * `updateQuestion`, das nur für das Bearbeiten bestehender Aufgaben gedacht
-   * ist (vgl. Bug: "Aufgabe hinzufügen" hatte bislang keinen Effekt, da es
-   * keine Stelle gab, die eine neue Aufgabe tatsächlich in `questions` aufnahm).
-   */
-  const addQuestion = (newQuestion: Question) => {
-    questions.value = [...questions.value, newQuestion]
-  }
-
-  /**
-   * Alle IDs einer Kompetenz inkl. aller (rekursiven) Unterkompetenzen -
-   * Grundlage für Lösch-Impact-Vorschau und das eigentliche Löschen.
-   */
-  const collectCompetencySubtreeIds = (rootId: string): string[] => {
-    const result: string[] = [rootId]
-    const visit = (parentId: string) => {
-      childCompetencies(parentId).forEach((child) => {
-        result.push(child.id)
-        visit(child.id)
-      })
-    }
-    visit(rootId)
-    return result
-  }
-
-  const getCompetencySubtreeIds = (competencyId: string): string[] =>
-    collectCompetencySubtreeIds(competencyId)
-
-  /**
-   * Vorschau, was beim Löschen einer Kompetenz zusätzlich betroffen wäre,
-   * damit die aufrufende UI vor dem eigentlichen Löschen eine aussagekräftige
-   * Warnung anzeigen kann (statt Kompetenzen mit Kindern/Aufgaben "leise"
-   * verschwinden zu lassen).
-   */
-  const getCompetencyDeletionImpact = (competencyId: string) => {
-    const affectedIds = new Set(collectCompetencySubtreeIds(competencyId))
-    const affectedQuestionCount = questions.value.filter((q) =>
-      getQuestionCompetencyIds(q).some((id) => affectedIds.has(id))
-    ).length
-
-    return {
-      subCompetencyCount: affectedIds.size - 1,
-      affectedQuestionCount
-    }
-  }
-
-  /**
-   * Löscht eine Kompetenz inkl. aller Unterkompetenzen (Kaskade über die
-   * Taxonomie/`parentId`). Betroffene Aufgaben verlieren nur die Zuordnung zu
-   * den gelöschten Kompetenzen, werden aber nicht selbst gelöscht. Andere
-   * Kompetenzen, die eine der gelöschten Kompetenzen als Prerequisite
-   * hatten, verlieren ebenfalls nur diese Referenz.
-   */
-  const deleteCompetency = (competencyId: string) => {
-    const affectedIds = new Set(collectCompetencySubtreeIds(competencyId))
-
-    competencies.value = competencies.value
-      .filter((c) => !affectedIds.has(c.id))
-      .map((c) => ({
-        ...c,
-        prerequisites: c.prerequisites?.filter((p) => !affectedIds.has(p.competencyId))
-      }))
-
-    questions.value = questions.value.map((q) => ({
-      ...q,
-      competencyIds: q.competencyIds.filter((id) => !affectedIds.has(id)),
-      competencyLinks: q.competencyLinks?.filter((link) => !affectedIds.has(link.competencyId))
-    }))
-
-    if (selectedNodeId.value && affectedIds.has(selectedNodeId.value)) {
-      selectCourse()
-    }
-  }
-
-  const removeCompetencyFromQuestion = (questionId: string, compId: string) => {
-    const q = questions.value.find((q) => q.id === questionId)
-    if (!q) {
-      return
-    }
-
-    q.competencyIds = q.competencyIds.filter((c) => c !== compId)
-
-    if (q.competencyLinks && q.competencyLinks.length > 0) {
-      q.competencyLinks = q.competencyLinks.filter((link) => link.competencyId !== compId)
-    }
-
-    const normalizedIds = getQuestionCompetencyIds(q)
-    q.competencyIds = normalizedIds
-
-    if (q.competencyLinks && q.competencyLinks.length > 0) {
-      const normalizedLinkIds = new Set(q.competencyLinks.map((link) => link.competencyId))
-      q.competencyLinks = q.competencyLinks.filter((link) =>
-        normalizedLinkIds.has(link.competencyId)
-      )
-    }
-  }
-
-  const addCompetencyToQuestion = (questionId: string, compId: string) => {
-    const q = questions.value.find((q) => q.id === questionId)
-    if (!q || q.competencyIds.includes(compId)) {
-      return
-    }
-
-    q.competencyIds = [...q.competencyIds, compId]
-
-    if (q.competencyLinks && q.competencyLinks.length > 0) {
-      q.competencyLinks = [...q.competencyLinks, { competencyId: compId, relation: 'required', weight: 1 }]
-    }
-  }
-
   const selectCourse = () => {
     selectedNodeId.value = course.value.id
   }
 
-  /**
-   * Aktualisiert eine Kompetenz im Graph-Zustand.
-   */
-  const upsertCompetency = (updatedCompetency: Competency) => {
-    const exists = competencies.value.some((c) => c.id === updatedCompetency.id)
-    competencies.value = exists
-      ? competencies.value.map((c) => (c.id === updatedCompetency.id ? updatedCompetency : c))
-      : [...competencies.value, updatedCompetency]
-  }
-
-  async function saveCompetencyPrerequisites(
-    competencyId: string,
-    prerequisites: CompetencyPrerequisite[]
-  ): Promise<void> {
-    const availableCompetencyIds = new Set(
-      getAvailablePrerequisites(competencyId).map((competency) => competency.id)
-    )
-    const normalizedPrerequisites: CompetencyPrerequisite[] = []
-    const seenCompetencyIds = new Set<string>()
-
-    for (const prerequisite of prerequisites) {
-      if (
-        !prerequisite.competencyId ||
-        !availableCompetencyIds.has(prerequisite.competencyId) ||
-        seenCompetencyIds.has(prerequisite.competencyId)
-      ) {
-        continue
-      }
-
-      seenCompetencyIds.add(prerequisite.competencyId)
-      normalizedPrerequisites.push({
-        competencyId: prerequisite.competencyId,
-        minimumMastery: clampMastery(prerequisite.minimumMastery)
-      })
-    }
-
-    competencies.value = competencies.value.map((competency) =>
-      competency.id === competencyId
-        ? {
-            ...competency,
-            prerequisites: normalizedPrerequisites
-          }
-        : competency
-    )
-  }
-
   return {
-    // State
     course,
     competencies,
     questions,
     selectedNodeId,
     zoomLevel,
     selectedNode,
-    // Graph
     graphNodes,
     graphEdges,
     layouts,
     configs,
     eventHandlers,
-    // Helpers
     getCompetency,
-    rootCompetencies,
-    getCompetencyColor,
-    getCompetencyDepth,
-    childCompetencies,
-    getAvailablePrerequisites,
-    questionsWithCompetency,
-    nodeIcon,
-    // Actions
-    deleteQuestion,
-    updateQuestion,
-    addQuestion,
-    removeCompetencyFromQuestion,
-    addCompetencyToQuestion,
-    saveCompetencyPrerequisites,
-    upsertCompetency,
-    deleteCompetency,
-    getCompetencyDeletionImpact,
-    getCompetencySubtreeIds,
     selectCourse,
     setGraphData
   }

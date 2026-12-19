@@ -84,11 +84,7 @@ function isCompetencyRelevant(
   })
 }
 
-/**
- * Session für einen Studierenden erstellen.
- *
- * Initialisiert alle Kompetenzen mit einer BKT-Ausgangsschätzung.
- */
+/** Beginnt eine Übung; alle Kompetenzen starten mit der BKT-Ausgangsschätzung. */
 export function createSession(
   studentId: string,
   competencies: Competency[],
@@ -126,11 +122,6 @@ export function createSession(
   }
 }
 
-/**
- * Hilfsfunktion: Gewichtete Zufallsauswahl
- *
- * Wählt ein Item basierend auf Gewichtung aus
- */
 function weightedSample<T>(
   items: Array<{ item: T; weight: number }>,
   randomSource: () => number
@@ -162,12 +153,6 @@ export function createSeededRandom(seed: number): () => number {
   }
 }
 
-/**
- * Gewichtung für eine Kompetenz berechnen
- *
- * Kompetenzen, die weniger getestet wurden, bekommen höhere Gewichtung
- * Formel: 1 / (timesAssessed + 1)
- */
 function competencyWeight(state: CompetencyState): number {
   return 1 / (state.timesAssessed + 1)
 }
@@ -566,9 +551,9 @@ export class AdaptiveQuizAlgorithm {
           timesAssessed: 0,
           lastAssessedAt: null
         }
-        // Kombination: weniger getestet + niedriger Score
-        const assessmentWeight = competencyWeight(state) // 1/(timesAssessed+1)
-        const scoreWeight = 1 - state.score // Niedrige Scores bevorzugen
+        // Weniger geprüfte und schwächer eingeschätzte Kompetenzen bevorzugen.
+        const assessmentWeight = competencyWeight(state)
+        const scoreWeight = 1 - state.score
         const combinedWeight = assessmentWeight * scoreWeight
         return {
           item: c,
@@ -579,14 +564,6 @@ export class AdaptiveQuizAlgorithm {
     )
   }
 
-  /**
-   * Antwort verarbeiten und Scores aktualisieren.
-   *
-   * Algorithmus:
-   * - BKT-Posterior pro verknüpfter Kompetenz
-   * - anschließender Lernübergang nach der Antwort
-   * - alle mit dieser Aufgabe assoziierten Kompetenzen werden aktualisiert
-   */
   /**
    * Übernimmt historische Evidenz, ohne sie als Antwort der neuen Session zu
    * zählen. Erst die ursprüngliche Antwort klassifizieren, dann zeitlich
@@ -640,7 +617,6 @@ export class AdaptiveQuizAlgorithm {
     result: AnswerResult
   } {
     const modelScore = this.getModelResponseScore(score)
-    // Kopie der Kompetenzen erstellen
     const competencies = {
       ...state.competencies
     }
@@ -648,7 +624,6 @@ export class AdaptiveQuizAlgorithm {
     const links = getQuestionCompetencyLinks(question)
 
     const answeredCompetencyIds: string[] = []
-    // Alle Kompetenzen dieser Aufgabe aktualisieren (gewichtet nach Q-Matrix-Link)
     for (const link of links) {
       const current = competencies[link.competencyId]
 
@@ -670,7 +645,6 @@ export class AdaptiveQuizAlgorithm {
       answeredCompetencyIds.push(link.competencyId)
     }
 
-    // Datensatz erstellen
     const record: AnswerRecord = {
       questionId: question.id,
       competencyIds: answeredCompetencyIds,
@@ -678,13 +652,11 @@ export class AdaptiveQuizAlgorithm {
       answeredAt: Date.now()
     }
 
-    // Session updaten
     const updatedState: StudySession = {
       ...state,
       competencies,
       history: [...state.history, record],
       updatedAt: record.answeredAt,
-      // Behalte die letzten 5 Aufgaben zur Vermeidung von Wiederholungen
       recentQuestionIds: [question.id, ...state.recentQuestionIds].slice(
         0,
         this.config.selection.recentQuestionWindow
@@ -711,11 +683,6 @@ export class AdaptiveQuizAlgorithm {
     }
   }
 
-  /**
-   * Fortschritt für alle Kompetenzen berechnen
-   *
-   * Gibt formatierte Progress-Items für die UI zurück
-   */
   getProgress(competencies: Competency[], state: StudySession): ProgressItem[] {
     return competencies.map((c) => ({
       competencyId: c.id,
@@ -739,24 +706,6 @@ export class AdaptiveQuizAlgorithm {
     }
 
     return normalizedScore >= threshold ? 1 : 0
-  }
-
-  /**
-   * Gesamtpunktzahl berechnen
-   *
-   * Durchschnitt aller Kompetenzscores
-   */
-  getOverallScore(competencies: Competency[], state: StudySession): number {
-    if (competencies.length === 0) {
-      return 0
-    }
-
-    const sum = competencies.reduce(
-      (acc, competency) => acc + (state.competencies[competency.id]?.score ?? 0),
-      0
-    )
-
-    return sum / competencies.length
   }
 
   getCompletionStatus(

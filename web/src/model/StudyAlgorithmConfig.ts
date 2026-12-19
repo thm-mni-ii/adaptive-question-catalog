@@ -101,25 +101,3 @@ export const COMPLETION_PRESETS: Record<
     maxUncertainty: 0.55
   }
 }
-
-export function resolveStudyAlgorithmConfig(
-  overrides: StudyAlgorithmOverrides = {}
-): StudyAlgorithmConfig {
-  return {
-    ...DEFAULT_STUDY_ALGORITHM_CONFIG,
-    session: {
-      ...DEFAULT_STUDY_ALGORITHM_CONFIG.session,
-      ...overrides.session
-    },
-    completion: {
-      ...DEFAULT_STUDY_ALGORITHM_CONFIG.completion,
-      ...overrides.completion
-    },
-    selection: {
-      ...DEFAULT_STUDY_ALGORITHM_CONFIG.selection,
-      ...overrides.selection
-    },
-    model: { ...DEFAULT_STUDY_ALGORITHM_CONFIG.model },
-    utilityWeights: { ...DEFAULT_STUDY_ALGORITHM_CONFIG.utilityWeights }
-  }
-}

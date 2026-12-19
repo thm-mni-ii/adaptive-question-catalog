@@ -1,28 +1,16 @@
 <template>
-  <v-card class="pa-6">
-    <div class="mb-4">
-      <v-chip color="primary" variant="tonal">
-        {{ currentQuestion.targetCompetency.name }}
-      </v-chip>
-    </div>
-
-    <h2 v-if="!isFillInTheBlanks" class="mb-6">
-      {{ currentQuestion.question.title || currentQuestion.question.text }}
+  <v-card flat :border="!preview" rounded="lg" class="pa-6">
+    <p v-if="!preview" class="text-body-2 text-medium-emphasis mb-1">
+      {{ currentQuestion.targetCompetency.name }}
+    </p>
+    <h2 class="question-text text-h5 font-weight-bold mb-2">
+      {{
+        isFillInTheBlanks
+          ? 'Lücken im Text ausfüllen'
+          : currentQuestion.question.title || currentQuestion.question.text
+      }}
     </h2>
-
-    <div class="mb-6">
-      <div class="d-flex justify-space-between text-caption text-medium-emphasis mb-1">
-        <span>Session-Fortschritt</span>
-        <span>{{ progressLabel }}</span>
-      </div>
-      <v-progress-linear
-        :model-value="progress"
-        color="primary"
-        rounded
-        height="8"
-        aria-label="Session-Fortschritt"
-      />
-    </div>
+    <p v-if="hint" class="text-body-2 text-medium-emphasis mb-5">{{ hint }}</p>
 
     <template v-if="isChoice">
       <div v-if="!choiceConfiguration.multipleColumn" class="d-flex flex-column ga-2">
@@ -38,6 +26,8 @@
             :value="option.id"
             :label="option.text"
             color="primary"
+            class="option mb-2"
+            :class="{ 'option--selected': selectedOptionIds.includes(option.id) }"
           />
         </v-radio-group>
         <v-checkbox
@@ -48,6 +38,8 @@
           :label="option.text"
           color="primary"
           hide-details
+          class="option"
+          :class="{ 'option--selected': selectedOptionIds.includes(option.id) }"
           @update:model-value="toggleOption(option.id)"
         />
       </div>
@@ -82,7 +74,6 @@
     </template>
 
     <template v-else-if="isFillInTheBlanks">
-      <p class="text-body-2 text-medium-emphasis mb-2">Fülle die Lücke(n) im Text aus.</p>
       <FillInTheBlanksQuestion
         v-model="fillInTheBlanksAnswer"
         :questionconfiguration="fillInTheBlanksConfiguration"
@@ -105,9 +96,17 @@
       Unbekannter Aufgabentyp: {{ currentQuestion.question.questionType }}
     </v-alert>
 
-    <v-btn color="primary" class="mt-6" :disabled="!hasAnswer" @click="submit">
-      Antwort speichern
-    </v-btn>
+    <div class="d-flex justify-end mt-6">
+      <v-btn
+        color="primary"
+        size="large"
+        :disabled="!hasAnswer"
+        :loading="submitting"
+        @click="submit"
+      >
+        {{ preview ? 'Antwort prüfen' : 'Antwort abgeben' }}
+      </v-btn>
+    </div>
   </v-card>
 </template>
 
@@ -124,14 +123,17 @@ import MatchingQuestionInteraction from '@/components/MatchingQuestionInteractio
 
 interface Props {
   currentQuestion: NextQuestion
-  progress: number
-  progressLabel: string
+  /** Vorschau im Editor: ohne Kompetenz und in fester Reihenfolge. */
+  preview?: boolean
+  submitting?: boolean
 }
 
 interface AnswerSubmission {
   score: number
   isCorrect: boolean
   responsePayload: unknown
+  /** Gezeigte Reihenfolge der Antworten; die Auflösung übernimmt sie. */
+  optionOrder: number[]
 }
 
 const props = defineProps<Props>()
@@ -166,13 +168,21 @@ const matchingConfiguration = computed(
 const choiceAnswerMode = computed(
   () => choiceConfiguration.value.answerMode ?? (choiceConfiguration.value.multipleRow ? 'multiple' : 'single')
 )
-// Schutz gegen unvollständig gespeicherte/migrierte Matching-Aufgaben (z.B.
-// fehlende `items`/`categories`), siehe scoreMatching() weiter unten.
+// Ältere Zuordnungsaufgaben können ohne `items` oder `categories` gespeichert sein.
 const isMatchingConfigurationValid = computed(
   () =>
     Array.isArray(matchingConfiguration.value?.items) &&
     Array.isArray(matchingConfiguration.value?.categories)
 )
+const hint = computed(() => {
+  if (isChoice.value) {
+    if (choiceConfiguration.value.multipleColumn) return 'In jeder Zeile Zutreffendes ankreuzen.'
+    return choiceAnswerMode.value === 'single'
+      ? 'Eine Antwort auswählen.'
+      : 'Mehrere Antworten können richtig sein.'
+  }
+  return ''
+})
 const hasAnswer = computed(() => {
   if (isChoice.value) {
     return choiceConfiguration.value.multipleColumn
@@ -200,7 +210,11 @@ watch(
     fillInTheBlanksAnswer.value = {}
     matchingAnswer.value = {}
     const optionRows = choiceConfiguration.value?.optionRows
-    displayedOptionRows.value = Array.isArray(optionRows) ? shuffleOptionRows(optionRows) : []
+    displayedOptionRows.value = !Array.isArray(optionRows)
+      ? []
+      : props.preview
+        ? optionRows
+        : shuffleOptionRows(optionRows)
   },
   { immediate: true }
 )
@@ -259,7 +273,37 @@ function submit() {
   emit('submitAnswer', {
     score,
     isCorrect: score === 1,
-    responsePayload
+    responsePayload,
+    optionOrder: displayedOptionRows.value.map((row) => row.id)
   })
 }
 </script>
+
+<style scoped>
+.question-text {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.option {
+  padding-left: 8px;
+  border: 1px solid rgb(var(--v-theme-app-border-strong));
+  border-radius: 8px;
+}
+
+.option:hover {
+  border-color: rgb(var(--v-theme-primary));
+}
+
+.option--selected {
+  border-color: rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.06);
+}
+
+.option :deep(.v-label) {
+  width: 100%;
+  padding: 12px 16px 12px 4px;
+  opacity: 1;
+  white-space: normal;
+}
+</style>

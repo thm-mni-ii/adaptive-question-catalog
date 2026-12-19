@@ -19,7 +19,7 @@ services:
     environment:
       MONGODB_URL: mongodb://mongo:27017
       MONGODB_DB_NAME: QCM_v2
-      JWT_JWKS_URI: http://host.docker.internal:8080/oauth2/jwks
+      JWT_JWKS_URI: http://host.docker.internal:8083/oauth2/jwks
       JWT_ISSUER: http://localhost:8083
       OIDC_TOKEN_URI: http://host.docker.internal:8083/oauth2/token
       OIDC_TOKEN_HOST: localhost:8083

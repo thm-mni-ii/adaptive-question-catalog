@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineProps, defineModel, watch } from 'vue'
+import { computed } from 'vue'
 
 interface TextPart {
   order: number
@@ -34,9 +34,7 @@ const allBlankParts = computed(() =>
   props.questionconfiguration.textParts.filter((part) => part.isBlank)
 )
 
-// Optionen je Lücke: bevorzugt die pro Lücke festgelegten Distraktoren, gemischt mit der
-// richtigen Antwort. Fällt mangels Distraktoren auf den bisherigen globalen Wortpool
-// (alle Blank-Texte der Aufgabe) zurück, damit ältere Aufgaben ohne Distraktoren weiter funktionieren.
+// Ältere Aufgaben haben keine falschen Antworten je Lücke; dann stehen alle Lückentexte zur Wahl.
 const possibleAnswersByOrder = computed(() => {
   const map = new Map<number, string[]>()
   for (const part of allBlankParts.value) {
@@ -70,19 +68,6 @@ const formattedText = computed(() => {
     }
   })
 })
-
-watch(
-  fillInTheBlanksAnswer,
-  (newVal) => {
-    for (const key in newVal) {
-      const trimmed = newVal[key]?.trim?.()
-      if (trimmed !== newVal[key]) {
-        fillInTheBlanksAnswer.value[key] = trimmed
-      }
-    }
-  },
-  { deep: true }
-)
 </script>
 
 <template>
@@ -94,15 +79,20 @@ watch(
           v-else-if="part.component === 'select'"
           v-model="fillInTheBlanksAnswer[part.order]"
           :items="part.options"
+          variant="outlined"
           density="compact"
+          hide-details
+          aria-label="Lücke"
           class="blank-input"
         />
         <v-text-field
           v-else-if="part.component === 'input'"
           v-model="fillInTheBlanksAnswer[part.order]"
+          variant="outlined"
           density="compact"
+          hide-details
+          aria-label="Lücke"
           class="blank-input"
-          style="width: fit-content"
         />
       </template>
     </div>
@@ -111,14 +101,17 @@ watch(
 
 <style scoped>
 .text-container {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  font-size: 1.0625rem;
+  line-height: 3.2;
+  white-space: pre-wrap;
 }
+
 .blank-input {
-  text-align: center;
-  min-width: 100px;
-  max-width: fit-content;
+  display: inline-grid;
+  width: 200px;
+  max-width: 100%;
+  margin: 0 6px;
+  line-height: 1.5;
+  vertical-align: middle;
 }
 </style>

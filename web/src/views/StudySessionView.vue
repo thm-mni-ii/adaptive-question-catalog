@@ -1,27 +1,41 @@
 <template>
-  <v-container class="py-6">
-    <v-btn
-      variant="text"
-      prepend-icon="mdi-arrow-left"
-      class="mb-4"
-      :loading="isReturning"
-      :disabled="isLoading || isSubmitting || hasSubmissionError"
-      @click="returnToCourse"
-    >
-      {{ store.session && !store.isComplete ? 'Pausieren & zurück' : 'Zur Kursübersicht' }}
-    </v-btn>
+  <v-container class="page py-6">
+    <div class="d-flex align-center flex-wrap ga-4 mb-4">
+      <v-btn
+        variant="text"
+        :prepend-icon="isRunning ? 'mdi-pause' : 'mdi-arrow-left'"
+        class="ml-n2"
+        :loading="isReturning"
+        :disabled="isLoading || isSubmitting || hasSubmissionError"
+        @click="returnToCourse"
+      >
+        {{ isRunning ? 'Pausieren' : 'Zurück zum Kurs' }}
+      </v-btn>
+      <template v-if="taskNumber">
+        <v-progress-linear
+          :model-value="store.sessionProgress"
+          color="primary"
+          bg-color="app-border-strong"
+          bg-opacity="1"
+          rounded
+          height="8"
+          class="progress"
+          aria-label="Fortschritt dieser Übung"
+        />
+        <span class="text-body-2 text-no-wrap">
+          Aufgabe {{ taskNumber }} von höchstens {{ maximumTasks }}
+        </span>
+      </template>
+    </div>
 
-    <p v-if="store.session && !store.isComplete" class="text-caption text-medium-emphasis mb-4">
-      Beantwortete Aufgaben bleiben gespeichert. Noch nicht abgeschickte Antworten werden nicht
-      gespeichert.
-    </p>
     <v-alert v-if="actionError" type="error" variant="tonal" class="mb-4">
       {{ actionError }}
     </v-alert>
     <v-alert v-else-if="hasSubmissionError" type="error" variant="tonal" class="mb-4">
-      Die letzte Antwort konnte nicht vollständig gespeichert werden. Bitte lade die gespeicherte
-      Session erneut, bevor du fortfährst.
+      Die letzte Antwort konnte nicht vollständig gespeichert werden. Vor dem Fortfahren bitte
+      die gespeicherte Übung neu laden.
     </v-alert>
+    <v-alert v-if="startError" type="error" variant="tonal" class="mb-4">{{ startError }}</v-alert>
     <v-alert v-if="loadError" type="error" variant="tonal">
       {{ loadError }}
     </v-alert>
@@ -32,34 +46,28 @@
 
     <div v-else-if="hasSubmissionError" class="text-center py-6">
       <v-btn color="primary" :loading="isReloading" @click="reloadSession">
-        Gespeicherte Session neu laden
+        Gespeicherte Übung neu laden
       </v-btn>
     </div>
 
-    <v-row v-else-if="answerFeedback" justify="center">
-      <v-col cols="12" md="10" lg="8">
-        <StudyAnswerFeedback
-          :key="answerFeedback.questionId + store.historyCount"
-          :feedback="answerFeedback"
-          :is-session-complete="store.isComplete || !store.currentQuestion"
-          @continue="continueAfterFeedback"
-        />
-      </v-col>
-    </v-row>
+    <StudyAnswerFeedback
+      v-else-if="answerFeedback"
+      :key="answerFeedback.questionId + store.historyCount"
+      :feedback="answerFeedback"
+      :is-session-complete="store.isComplete || !store.currentQuestion"
+      @continue="continueAfterFeedback"
+    />
 
-    <template v-else-if="store.currentQuestion && !store.isComplete">
-      <StudyQuestionSection
-        :current-question="store.currentQuestion"
-        :progress="store.sessionProgress"
-        :progress-label="store.sessionProgressLabel"
-        @submit-answer="submitSessionAnswer"
-      />
-    </template>
+    <QuestionInteraction
+      v-else-if="store.currentQuestion && !store.isComplete"
+      :current-question="store.currentQuestion"
+      :submitting="isSubmitting"
+      @submit-answer="submitSessionAnswer"
+    />
 
-    <AlgorithmLabNoQuestions
+    <StudyNoQuestions
       v-else-if="store.session && !store.currentQuestion && !store.isComplete"
-      action-label="Zur Kursübersicht"
-      @restart="returnToCourse"
+      @back="returnToCourse"
     />
 
     <StudySessionResults
@@ -67,24 +75,27 @@
       :competencies="store.competencies"
       :history="store.session.history"
       :completion-message="store.completionMessage"
-      action-label="Zur Kursübersicht"
-      @restart="returnToCourse"
+      :is-starting="isStarting"
+      @again="startExercise(courseId)"
+      @back="returnToCourse"
     />
   </v-container>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
-import AlgorithmLabNoQuestions from '@/components/algorithm-lab/AlgorithmLabNoQuestions.vue'
 import StudyAnswerFeedback from '@/components/StudyAnswerFeedback.vue'
-import StudyQuestionSection from '@/components/StudyQuestionSection.vue'
+import QuestionInteraction from '@/components/QuestionInteraction.vue'
+import StudyNoQuestions from '@/components/StudyNoQuestions.vue'
 import StudySessionResults from '@/components/StudySessionResults.vue'
-import { useAlgorithmLabView } from '@/composables/useAlgorithmLabView'
+import { useStartExercise } from '@/composables/useStartExercise'
+import { useStudyAnswer } from '@/composables/useStudyAnswer'
 
 const route = useRoute()
 const router = useRouter()
-const { store, answerFeedback, submitAnswer, continueAfterFeedback } = useAlgorithmLabView()
+const { store, answerFeedback, submitAnswer, continueAfterFeedback } = useStudyAnswer()
+const { isStarting, startError, startExercise } = useStartExercise()
 const isLoading = ref(false)
 const loadError = ref<string | null>(null)
 const actionError = ref<string | null>(null)
@@ -95,10 +106,24 @@ const hasSubmissionError = computed(() => submissionFailed.value || store.needsR
 const isReloading = ref(false)
 
 const courseId = String(route.params.courseId)
-const sessionId = String(route.params.sessionId)
+// Nach „Noch eine Übung“ wechselt nur die Adresse, die Ansicht bleibt bestehen.
+const sessionId = computed(() => String(route.params.sessionId))
+
+const isRunning = computed(() => Boolean(store.session) && !store.isComplete)
+const maximumTasks = computed(
+  () => store.session?.algorithm.configuration.session.maxQuestionsPerSession
+)
+/** Während der Auflösung zählt noch die gerade beantwortete Aufgabe. */
+const taskNumber = computed(() => {
+  if (answerFeedback.value) return store.historyCount
+  return isRunning.value && store.currentQuestion ? store.historyCount + 1 : null
+})
+
+// Jede Aufgabe und jede Auflösung beginnt oben, auch nach langen Aufgaben.
+watch([answerFeedback, () => store.currentQuestion?.question.id], () => window.scrollTo(0, 0))
 
 onMounted(async () => {
-  if (store.session?.id === sessionId) {
+  if (store.session?.id === sessionId.value) {
     if (store.session.courseId !== courseId) {
       setInvalidSessionError()
     }
@@ -107,7 +132,7 @@ onMounted(async () => {
 
   isLoading.value = true
   try {
-    const resumed = await store.resumeSession(sessionId)
+    const resumed = await store.resumeSession(sessionId.value)
     if (!resumed && store.studyContentLoadError) {
       loadError.value = store.studyContentLoadError
     } else if (!resumed || store.session?.courseId !== courseId) {
@@ -115,7 +140,7 @@ onMounted(async () => {
     }
   } catch (error) {
     console.error('Lernsitzung konnte nicht geladen werden.', error)
-    loadError.value = store.studyContentLoadError ?? 'Die Lernsitzung konnte nicht geladen werden.'
+    loadError.value = store.studyContentLoadError ?? 'Die Übung konnte nicht geladen werden.'
   } finally {
     isLoading.value = false
   }
@@ -123,7 +148,7 @@ onMounted(async () => {
 
 function setInvalidSessionError() {
   store.resetSession()
-  loadError.value = 'Die Lernsitzung wurde nicht gefunden oder gehört nicht zu diesem Kurs.'
+  loadError.value = 'Die Übung wurde nicht gefunden oder gehört nicht zu diesem Kurs.'
 }
 
 onBeforeRouteLeave(() =>
@@ -140,7 +165,7 @@ async function submitSessionAnswer(answer: Parameters<typeof submitAnswer>[0]) {
     console.error('Antwort konnte nicht gespeichert werden.', error)
     submissionFailed.value = true
     actionError.value =
-      'Deine Antwort konnte nicht vollständig gespeichert werden. Bitte lade die Session erneut, bevor du fortfährst.'
+      'Die Antwort konnte nicht vollständig gespeichert werden. Vor dem Fortfahren bitte die Übung neu laden.'
   } finally {
     isSubmitting.value = false
   }
@@ -150,8 +175,8 @@ async function reloadSession() {
   if (isReloading.value) return
   isReloading.value = true
   try {
-    if (!(await store.resumeSession(sessionId))) {
-      throw new Error('Die gespeicherte Session konnte nicht geladen werden.')
+    if (!(await store.resumeSession(sessionId.value))) {
+      throw new Error('Die gespeicherte Übung konnte nicht geladen werden.')
     }
     continueAfterFeedback()
     submissionFailed.value = false
@@ -160,7 +185,7 @@ async function reloadSession() {
     console.error('Gespeicherte Lernsitzung konnte nicht neu geladen werden.', error)
     actionError.value =
       store.studyContentLoadError ??
-      'Die gespeicherte Session konnte nicht geladen werden. Bitte versuche es erneut.'
+      'Die gespeicherte Übung konnte nicht geladen werden. Bitte erneut versuchen.'
   } finally {
     isReloading.value = false
   }
@@ -178,9 +203,20 @@ async function returnToCourse() {
   } catch (error) {
     console.error('Lernsitzung konnte nicht verlassen werden.', error)
     actionError.value =
-      'Die Session konnte nicht gespeichert oder verlassen werden. Bitte versuche es erneut.'
+      'Die Übung konnte nicht gespeichert oder verlassen werden. Bitte erneut versuchen.'
   } finally {
     isReturning.value = false
   }
 }
 </script>
+
+<style scoped>
+.page {
+  max-width: 900px;
+}
+
+.progress {
+  flex: 1 1 160px;
+  width: auto;
+}
+</style>

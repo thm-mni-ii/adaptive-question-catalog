@@ -7,6 +7,13 @@ function assertString(value: unknown, field: string): asserts value is string {
   }
 }
 
+/** Die Beschreibung ist optional und darf deshalb auch leer sein. */
+function assertDescription(value: unknown): void {
+  if (value !== undefined && typeof value !== "string") {
+    throw new ValidationError('Field "description" must be a string');
+  }
+}
+
 function assertStringArray(value: unknown, field: string): asserts value is string[] {
   if (
     !Array.isArray(value) ||
@@ -14,6 +21,17 @@ function assertStringArray(value: unknown, field: string): asserts value is stri
   ) {
     throw new ValidationError(`Field "${field}" must be an array of non-empty strings`);
   }
+}
+
+/**
+ * MongoDB speichert nicht gesetzte Felder als null und liefert sie so aus. Clients
+ * schicken das Objekt unverändert zurück, deshalb gilt null hier als nicht angegeben.
+ */
+function withoutEmptyFields(body: object): Record<string, unknown> {
+  const optionalFields = ["description", "courseIds", "category", "prerequisites"];
+  return Object.fromEntries(
+    Object.entries(body).filter(([key, value]) => value !== null || !optionalFields.includes(key))
+  );
 }
 
 function assertPrerequisites(value: unknown): void {
@@ -37,12 +55,12 @@ export function validateCompetencyInput(body: unknown): CompetencyInput {
   if (typeof body !== "object" || body === null) {
     throw new ValidationError("Request body must be an object");
   }
-  const b = body as Record<string, unknown>;
+  const b = withoutEmptyFields(body);
 
   assertString(b.name, "name");
   assertPrerequisites(b.prerequisites);
 
-  if (b.description !== undefined) assertString(b.description, "description");
+  assertDescription(b.description);
   if (b.courseIds !== undefined) assertStringArray(b.courseIds, "courseIds");
   if (b.category !== undefined) assertString(b.category, "category");
   if (b.parentId !== undefined && b.parentId !== null) assertString(b.parentId, "parentId");
@@ -61,10 +79,10 @@ export function validateCompetencyUpdate(body: unknown): CompetencyUpdate {
   if (typeof body !== "object" || body === null) {
     throw new ValidationError("Request body must be an object");
   }
-  const b = body as Record<string, unknown>;
+  const b = withoutEmptyFields(body);
 
   if (b.name !== undefined) assertString(b.name, "name");
-  if (b.description !== undefined) assertString(b.description, "description");
+  assertDescription(b.description);
   if (b.courseIds !== undefined) assertStringArray(b.courseIds, "courseIds");
   if (b.category !== undefined) assertString(b.category, "category");
   if (b.parentId !== undefined && b.parentId !== null) assertString(b.parentId, "parentId");

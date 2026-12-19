@@ -1,16 +1,6 @@
 /**
- * Seed-Script: importiert die Frontend-Dummy-Daten (Fragen + Competencies)
- * aus web/src/composables/question.mock.ts und competencyGraph.mock.ts 1:1 ins
- * v2-Backend (MongoDB).
- *
- * Nutzung:
- *   npm run seed
- *
- * Nur für eine leere Demo-Datenbank: vorhandene Daten werden nicht gelöscht.
- *
- * Hinweis: Dieses Script importiert die TS-Dateien des Frontends direkt
- * (siehe tsconfig.seed.json für den @/-Alias auf web/src). Es ist bewusst ein
- * einmaliges Migrations-Werkzeug und kein Teil der laufenden App.
+ * Füllt eine leere Datenbank mit den Beispieldaten aus web/src/composables
+ * (`npm run seed`). Vorhandene Daten werden nie gelöscht.
  */
 import { connect, disconnect } from "../mongo/mongo";
 import { CompetencyRepository } from "../competency/competency.repository";

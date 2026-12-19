@@ -1,18 +1,22 @@
 <template>
   <v-app>
-    <v-app-bar app color="black">
-      <v-tabs class="d-flex justify-between">
-        <v-tab :to="{ name: 'home' }">Startseite</v-tab>
-        <!--
-          Aufgabenpool und Algorithm Lab sind Dozenten-Werkzeuge und daher nur
-          für ADMIN sichtbar. Kompetenzen/Aufgaben/Einstellungen eines
-          konkreten Kurses sind bewusst kein globaler Menüpunkt mehr, sondern
-          Teil der Unternavigation im jeweiligen Kurs-Workspace.
-        -->
-        <v-tab v-if="isAdmin" :to="{ name: 'questionPool' }">Aufgabenpool</v-tab>
-        <v-tab v-if="isAdmin" :to="{ name: 'AlgorithmLab' }">Algorithm Lab</v-tab>
-      </v-tabs>
-      <v-btn v-if="authStore.token && !isEmbedded" @click="signOut">Abmelden</v-btn>
+    <v-app-bar v-if="authStore.token" color="surface" density="comfortable" flat border="b">
+      <v-container class="d-flex align-center ga-2 py-0 app-bar-content">
+        <v-btn :to="{ name: 'home' }" exact variant="text" color="primary" prepend-icon="mdi-view-grid-outline">
+          Meine Kurse
+        </v-btn>
+        <v-btn
+          v-if="authStore.canEdit"
+          :to="{ name: 'questionPool' }"
+          variant="text"
+          color="primary"
+          prepend-icon="mdi-archive-outline"
+        >
+          Aufgabenpool
+        </v-btn>
+        <v-spacer />
+        <v-btn v-if="!isEmbedded" variant="text" @click="signOut">Abmelden</v-btn>
+      </v-container>
     </v-app-bar>
     <v-main>
       <RouterView />
@@ -21,7 +25,6 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
 import { RouterView } from 'vue-router'
 import { useAuthStore } from '@/stores/authStore'
 
@@ -33,7 +36,10 @@ function signOut() {
   authStore.clearToken()
   window.location.assign('/login')
 }
-const isAdmin = computed(() => authStore.decodedToken?.globalRole === 'ADMIN')
 </script>
 
-<style scoped lang="scss"></style>
+<style scoped>
+.app-bar-content {
+  max-width: 1200px;
+}
+</style>

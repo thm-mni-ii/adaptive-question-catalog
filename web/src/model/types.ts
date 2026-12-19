@@ -1,7 +1,3 @@
-// model/types.ts
-// ============================================================
-// Einheitliches Competency-System mit Hierarchie
-// ============================================================
 import type QuestionType from '@/enums/QuestionType'
 import type { Choice } from './questionTypes/Choice'
 import type FillInTheBlanks from './questionTypes/FillInTheBlanks'
@@ -19,13 +15,9 @@ export interface Competency {
   id: string
   name: string
   description?: string
-  // Kurse, in denen die global wiederverwendbare Kompetenz angeboten wird.
   courseIds?: string[]
-  // Hierarchie: optional Verweis auf übergeordnete Kompetenz
   parentId?: string | null
-  // Kategorisierung (z.B. "SQL", "Datenbank", "OOP")
   category?: string
-  // Fachliche Voraussetzungen für die Bearbeitung dieser Kompetenz.
   prerequisites?: CompetencyPrerequisite[]
 }
 
@@ -45,34 +37,25 @@ export interface CompetencyPrerequisite {
  */
 export interface QuestionCompetencyLink {
   competencyId: string
-  // Gewichtung der Kompetenz für dieses Item (Default in Utilities: 1)
   weight?: number
   // Semantik der Verknüpfung: required wirkt als Kernattribut, supporting als Nebenattribut
   relation?: 'required' | 'supporting'
 }
 
 /**
- * Question: Aufgabe im adaptiven Lern- und Diagnosemodell.
- * Dieses Domänenmodell ist absichtlich von den älteren REST-DTOs unter
- * `model/Question.ts` getrennt; diese repräsentieren weiterhin das bestehende
- * Backend-Format.
- *
- * `questionType`/`questionConfiguration` sind bewusst 1:1 zum v2-Wire-Format
- * (`model/Question.ts`) gehalten, damit das Algorithm-Lab echte
- * Antwortmöglichkeiten rendern kann, ohne auf ein separates,
- * lose typisiertes Legacy-Objekt angewiesen zu sein.
+ * Aufgabe im Lern- und Diagnosemodell. `questionType` und `questionConfiguration`
+ * entsprechen dem API-Format in `model/Question.ts`.
  */
 export interface Question {
   id: string
   text: string
-  title?: string // für Kompatibilität
+  title?: string
   /**
    * @deprecated Kompakte Legacy-Form. `competencyLinks` ist die Source of
    * Truth für Kompetenz-Zuordnungen; `competencyIds` wird daraus abgeleitet
    * und nur noch für Rückwärtskompatibilität mitgeführt.
    */
   competencyIds: string[]
-  // Erweiterte Q-Matrix-Form mit Mehrfach-Attributen und optionalen Gewichten
   competencyLinks?: QuestionCompetencyLink[]
   questionType: QuestionType
   questionConfiguration: Choice | FillInTheBlanks | Matching
@@ -80,28 +63,6 @@ export interface Question {
   excludeFromAlgorithm?: boolean
 }
 
-/**
- * Kompakte Darstellung einer Q-Matrix als Items x Kompetenzen.
- * Zeilen und Spalten sind jeweils über IDs referenziert.
- */
-export interface QMatrix {
-  itemIds: string[]
-  competencyIds: string[]
-  values: number[][]
-}
-
-/**
- * Ergebnis grundlegender Q-Matrix-Validierung.
- */
-export interface QMatrixValidationResult {
-  isValid: boolean
-  errors: string[]
-  warnings: string[]
-}
-
-/**
- * Zustand einer Competency während einer Session
- */
 export interface CompetencyState {
   competencyId: string
   score: number
@@ -109,9 +70,6 @@ export interface CompetencyState {
   lastAssessedAt: number | null
 }
 
-/**
- * Antwortdatensatz im History
- */
 export interface AnswerRecord {
   questionId: string
   competencyIds: string[]
@@ -119,7 +77,6 @@ export interface AnswerRecord {
   answeredAt: number
 }
 
-/** Herkunft der Bewertung eines Antwortversuchs. */
 export type EvaluationSource = 'automatic' | 'manual-self-assessment' | 'teacher-review'
 
 /**
@@ -155,13 +112,9 @@ export interface QuestionAttempt {
 /** Adaptive state committed with an attempt; identity and algorithm stay server-owned. */
 export type StudySessionReplacement = Omit<StudySession, 'id' | 'studentId' | 'history' | 'algorithm'>
 
-/**
- * State einer Quiz-Session
- */
 export interface StudySession {
   id: string
   studentId: string
-  // Optionale Kurs-Zuordnung, z.B. für späteres Reporting nach Kurs.
   courseId?: string | null
   algorithm: {
     configuration: StudyAlgorithmConfig
@@ -174,31 +127,21 @@ export interface StudySession {
   history: AnswerRecord[]
   recentQuestionIds: string[]
   excludedQuestionIds: string[]
-  // Competency Stickiness: Aktuelle Kompetenz für mehrere Aufgaben fokussieren
+  // Kompetenz, bei der die Übung für mehrere Aufgaben bleibt (Stickiness).
   currentCompetencyId: string | null
-  // Zähler: Wie viele Aufgaben wurden bereits zur aktuellen Kompetenz gestellt?
   questionsInCurrentCompetency: number
 }
 
-/**
- * Nächste zu stellende Aufgabe mit Zielkompetenz
- */
 export interface NextQuestion {
   question: Question
   targetCompetency: Competency
 }
 
-/**
- * Ergebnis nach Antwort
- */
 export interface AnswerResult {
   updatedCompetencies: string[]
   sessionComplete: boolean
 }
 
-/**
- * Fortschritts-Item für UI
- */
 export interface ProgressItem {
   competencyId: string
   label: string
