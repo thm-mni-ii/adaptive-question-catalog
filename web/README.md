@@ -73,10 +73,9 @@ ausführen; die Lockfiles enthalten die vorgesehenen Versionen.
    Für den FBS-Login die registrierte Adresse `http://localhost:8086` verwenden. Nach Updates der
    Vite-Abhängigkeiten einen bereits laufenden Dev-Server neu starten.
 
-Die Datenbankinitialisierung ist kein Reset: `npm run seed` verweigert den Start,
-wenn die gewählte Datenbank Dokumente enthält. Ein teilweise fehlgeschlagener
-Seed erfordert eine neue leere Demo-Datenbank und Fehleranalyse; er läuft nicht
-automatisch erneut über vorhandene Daten.
+Eine leere Datenbank füllt die API beim Start mit dem mitgelieferten Katalog.
+Das ist kein Reset: Sobald Aufgaben oder eigene Kompetenzen vorhanden sind,
+bleibt die Datenbank unverändert.
 
 ### Abnahme vor der Vorführung
 

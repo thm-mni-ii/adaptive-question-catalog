@@ -744,12 +744,10 @@ Aus der Repository-Wurzel:
 
 ```sh
 docker compose up --build -d
-# Optional: einmaliger Seed in eine eigene leere Datenbank
-docker compose exec api npm run seed
 ```
 
 Frontend: http://localhost:8086; API v2: http://localhost:3001.
-Der Seed bricht bei nicht leerer Datenbank ab und ist kein Reset.
+Eine leere Datenbank füllt die API beim Start mit dem mitgelieferten Katalog.
 FBS-Anmeldung und Einrichtung: [Repository-README](../../README.md).
 Keine lokale Secret-Umgebungsdatei anlegen; Produktionsgeheimnisse kommen
 über Portainer-Secrets.

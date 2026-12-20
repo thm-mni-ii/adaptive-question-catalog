@@ -31,7 +31,7 @@
       </v-card-item>
 
       <v-card-text class="px-6 pt-0">
-        <p class="text-body-2 text-medium-emphasis mb-1">{{ feedback.competencyName }}</p>
+        <CompetencyChip :name="feedback.competencyName" class="mb-3" />
         <p v-if="!feedback.solutionParts" class="text-body-1 font-weight-medium mb-4">
           {{ feedback.questionText }}
         </p>
@@ -219,6 +219,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import CompetencyChip from '@/components/CompetencyChip.vue'
 import type {
   AnswerFeedback,
   AnswerFeedbackCellStatus,

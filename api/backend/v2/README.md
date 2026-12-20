@@ -21,7 +21,7 @@ Fragen, Kompetenzen und Kurseinstellungen lesen alle angemeldeten Nutzer.
 Anlegen, Ändern und Löschen erfordert die globale FBS-Rolle `ADMIN` oder
 `MODERATOR`; andere Rollen erhalten 403.
 
-`npm run seed` importiert manuell in eine leere Datenbank; es ist kein Reset.
-Aus dem Hot-Reload-Setup: `docker compose exec api npm run seed`.
+Beim Start importiert die API `src/catalog/catalog.json`, wenn die Datenbank
+weder Aufgaben noch eigene Kompetenzen enthält. Es ist kein Reset.
 `npm run migrate:matching-questions` ist eine separate manuelle Datenmigration.
-CI und Deployment starten diese Befehle nicht.
+CI und Deployment starten diesen Befehl nicht.

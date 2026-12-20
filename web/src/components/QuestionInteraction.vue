@@ -1,8 +1,6 @@
 <template>
   <v-card flat :border="!preview" rounded="lg" class="pa-6">
-    <p v-if="!preview" class="text-body-2 text-medium-emphasis mb-1">
-      {{ currentQuestion.targetCompetency.name }}
-    </p>
+    <CompetencyChip v-if="!preview" :name="currentQuestion.targetCompetency.name" class="mb-3" />
     <h2 class="question-text text-h5 font-weight-bold mb-2">
       {{
         isFillInTheBlanks
@@ -113,6 +111,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import QuestionType from '@/enums/QuestionType'
+import CompetencyChip from '@/components/CompetencyChip.vue'
 import FillInTheBlanksQuestion from '@/components/FillInTheBlanksQuestion.vue'
 import type { NextQuestion } from '@/model/types'
 import type { Choice } from '@/model/questionTypes/Choice'

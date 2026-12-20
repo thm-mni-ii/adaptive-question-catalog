@@ -1,11 +1,6 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "baseUrl": "../../../web/src",
-    "rootDir": "../../../",
-    "paths": {
-      "@/*": ["*"]
-    },
     "noEmit": true
   },
   "include": ["src/seed"],
