@@ -5,6 +5,8 @@ import type { Competency } from '@/model/types'
 
 const props = defineProps<{
   competencyIds?: string[]
+  /** Nur Kompetenzen dieses Kurses anbieten (bereits zugeordnete bleiben sichtbar). */
+  courseId?: string
 }>()
 
 const emit = defineEmits<{
@@ -37,15 +39,18 @@ watch(
   { deep: true }
 )
 
-/**
- * Competencies als flache, nach Baum sortierte Liste mit Tiefenangabe
- * für die Einrückung (Depth-First: jede Root-Competency direkt gefolgt
- * von all ihren (rekursiven) Kindern).
- */
 const orderedCompetencies = computed(() => {
+  const available = competencies.value.filter(
+    (competency) =>
+      !props.courseId ||
+      competency.courseIds?.includes(props.courseId) ||
+      localCompetencyIds.value.includes(competency.id)
+  )
+  const availableIds = new Set(available.map((competency) => competency.id))
   const byParent = new Map<string | null, Competency[]>()
-  for (const competency of competencies.value) {
-    const parentId = competency.parentId ?? null
+  for (const competency of available) {
+    const parentId =
+      competency.parentId && availableIds.has(competency.parentId) ? competency.parentId : null
     if (!byParent.has(parentId)) {
       byParent.set(parentId, [])
     }
@@ -66,21 +71,10 @@ const orderedCompetencies = computed(() => {
   return result
 })
 
-/**
- * Zeigt zu einer Competency-ID den Anzeigenamen. Fällt auf die rohe ID
- * zurück, falls die Competency (noch) nicht geladen ist – verhindert
- * Crashes im Chip-/Item-Template durch fehlende Werte, z.B. solange
- * `competencyService.getAllCompetencies()` noch lädt.
- */
+/** Zeigt die ID, solange die Kompetenzen noch laden. */
 const competencyName = (competencyId: string): string =>
   competencies.value.find((c) => c.id === competencyId)?.name ?? competencyId
 
-/**
- * Baumpräfix für die Einrückung im Dropdown: zeigt neben der reinen
- * Einrückung (padding-left) auch die Anzahl der übergeordneten Ebenen an
- * (z.B. "─└ " bei Tiefe 2), damit die vollständige Hierarchie (nicht nur
- * die erste Ebene) erkennbar bleibt.
- */
 const treePrefix = (depth: number) => `${'─'.repeat(Math.max(0, depth - 1))}└ `
 
 onMounted(async () => {
@@ -94,17 +88,19 @@ onMounted(async () => {
 </script>
 
 <template>
-  <v-select
+  <v-autocomplete
     v-model="localCompetencyIds"
     :items="orderedCompetencies"
     item-title="competency.name"
     item-value="competency.id"
     item-color="primary"
-    label="Kompetenzen dieser Aufgabe"
-    prepend-icon="mdi-shape-outline"
-    variant="solo"
+    label="Kompetenz"
+    hint="Was übt diese Aufgabe? Meist reicht eine Kompetenz."
+    persistent-hint
+    variant="outlined"
     chips
-    clearable
+    clear-on-select
+    no-data-text="Keine Kompetenz gefunden"
     closable-chips
     multiple
   >
@@ -125,5 +121,5 @@ onMounted(async () => {
         <strong>{{ item.raw?.competency?.name ?? competencyName(item.value) }}</strong>
       </v-chip>
     </template>
-  </v-select>
+  </v-autocomplete>
 </template>

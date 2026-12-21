@@ -1,18 +1,11 @@
 import type QuestionType from '../enums/QuestionType.ts'
 
-/**
- * Einheitliches Question-Modell für Frontend UND Backend v2
- * (siehe `api/backend/v2/src/question/question.model.ts`).
- * Bewusst 1:1 identisch zum Wire-Format, damit es keine zwei parallel
- * gepflegten Interfaces (Legacy-DTO vs. v2-DTO) mehr gibt.
- */
+/** API-Format einer Aufgabe, siehe `api/backend/v2/src/question/question.model.ts`. */
 export default interface Question {
   id?: string
   text?: string
   title?: string
-  /** IDs der Competencies, die diese Aufgabe abprüft (ersetzt das alte "Tags"-Konzept). */
   competencyIds: string[]
-  /** Erweiterte Q-Matrix-Form mit Mehrfach-Attributen und optionalen Gewichten. */
   competencyLinks?: {
     competencyId: string
     weight?: number

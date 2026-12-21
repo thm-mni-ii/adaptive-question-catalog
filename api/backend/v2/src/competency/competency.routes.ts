@@ -1,6 +1,6 @@
 import { Db } from "mongodb";
 import { Router } from "express";
-import { authenticateToken } from "../middleware/authenticateToken";
+import { authenticateToken, requireEditor } from "../middleware/authenticateToken";
 import { asyncHandler } from "../shared/http";
 import { CompetencyController } from "./competency.controller";
 import { CompetencyRepository } from "./competency.repository";
@@ -11,9 +11,9 @@ export function createCompetencyRouter(db: Db): Router {
 
   router.get("/competencies", authenticateToken, asyncHandler(controller.list));
   router.get("/competencies/:id", authenticateToken, asyncHandler(controller.getById));
-  router.post("/competencies", authenticateToken, asyncHandler(controller.create));
-  router.put("/competencies/:id", authenticateToken, asyncHandler(controller.update));
-  router.delete("/competencies/:id", authenticateToken, asyncHandler(controller.remove));
+  router.post("/competencies", authenticateToken, requireEditor, asyncHandler(controller.create));
+  router.put("/competencies/:id", authenticateToken, requireEditor, asyncHandler(controller.update));
+  router.delete("/competencies/:id", authenticateToken, requireEditor, asyncHandler(controller.remove));
 
   return router;
 }

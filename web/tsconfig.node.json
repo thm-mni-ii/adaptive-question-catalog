@@ -2,11 +2,7 @@
   "extends": "@tsconfig/node20/tsconfig.json",
   "include": [
     "vite.config.*",
-    "vite-plugin-eslint.d.ts",
-    "vitest.config.*",
-    "cypress.config.*",
-    "nightwatch.conf.*",
-    "playwright.config.*"
+    "vite-plugin-eslint.d.ts"
   ],
   "compilerOptions": {
     "composite": true,

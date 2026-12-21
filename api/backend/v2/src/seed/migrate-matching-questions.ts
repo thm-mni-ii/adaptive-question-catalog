@@ -1,26 +1,9 @@
 /**
- * Einmaliges Migrations-Werkzeug: repariert Matching-Fragen, die mit der
- * alten, fehlerhaften Konvertierung in MongoDB gelandet sind.
+ * Repariert Zuordnungsaufgaben, die ein früherer Import mit einer
+ * Auswahl-Konfiguration (`answerColumns`/`optionRows`) statt mit
+ * `categories`/`items` gespeichert hat.
  *
- * Hintergrund: Ein älterer Daten-Import/Speicherstand legte Matching-Fragen
- * mit `questionType: "matching"` (Legacy-String, lowercase) UND einer
- * Choice-Konfiguration (`answerColumns`/`optionRows`) statt der für
- * Matching-Fragen erforderlichen Struktur (`categories`/`items`, siehe
- * web/src/model/questionTypes/Matching.ts) in der Datenbank ab. Dadurch
- * konnte web/src/components/algorithm-lab/AlgorithmLabQuestion.vue beim
- * Auswerten der Antwort (`scoreMatching()`) nicht auf `items` zugreifen.
- *
- * Dieses Script sucht genau solche Dokumente (questionType "matching",
- * fehlende categories/items, aber vorhandene answerColumns/optionRows) und
- * konvertiert sie 1:1 nach dem gleichen Schema, das
- * web/src/composables/competencyGraph.mock.ts für Matching-Fragen verwendet:
- * answerColumns -> categories, optionRows -> items (correctCategoryId aus
- * correctAnswers[0]). Der questionType wird dabei auf das kanonische Enum
- * "Matching" normalisiert.
- *
- * Nutzung (aus api/backend/v2/):
  *   docker compose exec api npm run migrate:matching-questions
- *   # Nur anzeigen, was geändert würde, ohne zu schreiben:
  *   docker compose exec api npm run migrate:matching-questions -- --dry-run
  */
 import { connect, disconnect } from "../mongo/mongo";

@@ -4,15 +4,6 @@ import type { AxiosResponse } from 'axios'
 
 type StudySessionInput = Omit<StudySession, 'id' | 'history' | 'algorithm'>
 
-/**
- * Service für die v2-StudySession-/QuestionAttempt-API
- * (`api/backend/v2/src/session`). Kapselt ausschließlich den HTTP-Zugriff;
- * die eigentliche Persistenz-Logik (was/wann gespeichert wird) bleibt im
- * `StudyProgressRepository`-Adapter (`studyProgress.repository.ts`).
- *
- * Der Service kapselt ausschließlich die HTTP-Kommunikation der produktiven
- * Study-Sessions.
- */
 class StudySessionService {
   getSession(sessionId: string): Promise<AxiosResponse<StudySession>> {
     return apiV2.get(`/sessions/${sessionId}`)

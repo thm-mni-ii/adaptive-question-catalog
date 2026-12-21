@@ -3,13 +3,10 @@ import { createPinia } from 'pinia'
 import VNetworkGraph from 'v-network-graph'
 import 'v-network-graph/lib/style.css'
 
-// Components
 import App from './App.vue'
 
-// Composables
 import router from './router'
 
-// Plugins
 import { registerPlugins } from './plugins'
 import vuetify from './plugins/vuetify'
 

@@ -17,13 +17,7 @@ const MIN_RENEW_DELAY_MS = 10_000
 
 export const isEmbedded = window.self !== window.top
 export const fbsConnectionError = ref<string | null>(null)
-export const fbsAuthenticated = ref(false)
-export const fbsConnecting = ref(false)
 export const fbsTargetPath = ref('/')
-
-// Theme and locale of the Feedbacksystem, not used by the Fragenkatalog yet.
-export const fbsTheme = ref<string | null>(null)
-export const fbsLocale = ref<string | null>(null)
 
 let starting: Promise<string | null> | null = null
 let listening = false
@@ -35,6 +29,11 @@ let renewTimer: ReturnType<typeof setTimeout> | undefined
 
 const post = (type: string, payload: object = {}) => {
   if (hostOrigin) window.parent.postMessage({ source: 'FBS_PROVIDER', type, payload }, hostOrigin)
+}
+
+/** Keeps the address of the host in step, so reloading or sharing it opens the same view. */
+export const reportFbsRoute = (path: string) => {
+  if (isEmbedded && path !== '/login' && path !== '/oauth2/callback') post('FBS_ROUTE_CHANGED', { path })
 }
 
 // Taken from the token itself, the expiresIn of the host is not always right.
@@ -80,18 +79,10 @@ const onMessage = (event: MessageEvent) => {
   const data = { ...event.data, ...event.data.payload }
   switch (data.type) {
     case 'FBS_HANDSHAKE_ACK':
-      fbsTheme.value = data.theme ?? null
-      fbsLocale.value = data.locale ?? null
       requestFbsToken()
       break
     case 'FBS_AUTH_TOKEN_RESPONSE':
       if (typeof data.accessToken === 'string' && data.accessToken) receiveToken(data.accessToken)
-      break
-    case 'FBS_THEME_CHANGED':
-      fbsTheme.value = data.theme ?? null
-      break
-    case 'FBS_LOCALE_CHANGED':
-      fbsLocale.value = data.locale ?? null
       break
   }
 }
@@ -112,7 +103,6 @@ const start = async () => {
     document.addEventListener('visibilitychange', onVisible)
     listening = true
   }
-  fbsConnecting.value = true
   const first = nextToken()
   const handshake = () => post('FBS_INIT_HANDSHAKE', { providerId, version: '1.0.0' })
   const retry = setInterval(handshake, 2000)
@@ -123,7 +113,6 @@ const start = async () => {
     return token
   } finally {
     clearInterval(retry)
-    fbsConnecting.value = false
   }
 }
 

@@ -1,11 +1,15 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { jwtDecode } from 'jwt-decode'
 import type JwtToken from '@/model/JwtToken'
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(null)
   const decodedToken = ref<JwtToken | null>(null)
+  // Dieselben Rollen prüft die API (requireEditor); hier steuern sie nur die Anzeige.
+  const canEdit = computed(() =>
+    ['ADMIN', 'MODERATOR'].includes(decodedToken.value?.globalRole ?? '')
+  )
   const clearToken = () => {
     token.value = null
     decodedToken.value = null
@@ -26,5 +30,5 @@ export const useAuthStore = defineStore('auth', () => {
   // Retire the former query-string/developer-token login.
   localStorage.removeItem('jsessionid')
   localStorage.removeItem('userId')
-  return { token, decodedToken, setToken, clearToken }
+  return { token, decodedToken, canEdit, setToken, clearToken }
 })

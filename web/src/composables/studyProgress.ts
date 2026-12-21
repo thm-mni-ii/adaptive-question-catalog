@@ -1,4 +1,5 @@
-import type { Competency, StudySession } from '@/model/types'
+import type { Competency, Question, StudySession } from '@/model/types'
+import { getQuestionCompetencyIds } from '@/composables/qMatrix'
 
 export function getLatestCourseSession(
   sessions: StudySession[],
@@ -22,22 +23,60 @@ export function getOpenCourseSession(
   return latestStartedSession?.completedAt == null ? latestStartedSession ?? null : null
 }
 
-export function getCompetencyProgress(session: StudySession | null, competencyId: string): number {
-  return Math.round((session?.competencies[competencyId]?.score ?? 0) * 100)
+/**
+ * Lernstand in Worten. Einzelne Prozentwerte wirken genauer, als die Schätzung
+ * ist: Schon eine richtige Antwort ergibt rechnerisch über 80 %.
+ */
+export type LearningStatus = 'solid' | 'progress' | 'practice' | 'open'
+export type LearningStatusCounts = Record<LearningStatus, number> & { total: number }
+
+export const LEARNING_STATUSES: Array<{ value: LearningStatus; label: string; color: string }> = [
+  { value: 'solid', label: 'Sicher', color: 'rgb(var(--v-theme-primary))' },
+  { value: 'progress', label: 'Auf gutem Weg', color: 'rgb(var(--v-theme-primary-light))' },
+  { value: 'practice', label: 'Braucht Übung', color: 'rgb(var(--v-theme-warning))' },
+  { value: 'open', label: 'Noch nicht geübt', color: 'rgb(var(--v-theme-app-border-strong))' }
+]
+
+const SOLID_SCORE = 0.75
+const SOLID_ANSWERS = 2
+
+export function getLearningStatus(
+  state: { score: number; timesAssessed: number } | undefined
+): LearningStatus {
+  if (!state || state.timesAssessed === 0) return 'open'
+  if (state.score >= SOLID_SCORE && state.timesAssessed >= SOLID_ANSWERS) return 'solid'
+  return state.score >= 0.5 ? 'progress' : 'practice'
 }
 
-export function getCourseProgress(
+/** Kompetenzen, zu denen Übungen Aufgaben stellen können. Reine Gruppen gehören nicht dazu. */
+export function getPracticableIds(questions: Question[]): Set<string> {
+  return new Set(
+    questions.filter((question) => !question.excludeFromAlgorithm).flatMap(getQuestionCompetencyIds)
+  )
+}
+
+export function countLearningStatuses(
+  statuses: Array<LearningStatus | null>
+): LearningStatusCounts {
+  const counts = { solid: 0, progress: 0, practice: 0, open: 0, total: 0 }
+  for (const status of statuses) {
+    if (!status) continue
+    counts[status] += 1
+    counts.total += 1
+  }
+  return counts
+}
+
+export function getCourseStatusCounts(
   session: StudySession | null,
-  competencies: Competency[]
-): number {
-  if (!session || competencies.length === 0) return 0
-
-  const assessedScores = competencies
-    .map((competency) => session.competencies[competency.id])
-    .filter((state) => state?.timesAssessed > 0)
-    .map((state) => state.score * 100)
-
-  if (assessedScores.length === 0) return 0
-
-  return Math.round(assessedScores.reduce((sum, score) => sum + score, 0) / assessedScores.length)
+  competencies: Competency[],
+  questions: Question[]
+): LearningStatusCounts {
+  const practicableIds = getPracticableIds(questions)
+  return countLearningStatuses(
+    competencies.map(({ id }) => {
+      const state = session?.competencies[id]
+      return state?.timesAssessed || practicableIds.has(id) ? getLearningStatus(state) : null
+    })
+  )
 }

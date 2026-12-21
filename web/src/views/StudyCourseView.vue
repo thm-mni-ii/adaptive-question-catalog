@@ -1,204 +1,164 @@
 <script lang="ts" setup>
-import { ref, onMounted, computed } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { format } from 'date-fns'
-import { useRoute, useRouter } from 'vue-router'
-import type { Competency, ProgressItem } from '@/model/types'
-import CourseCompetencyOverview from '@/components/CourseCompetencyOverview.vue'
-import StudyCourseHeader from '@/components/StudyCourseHeader.vue'
-import { courseMocks } from '@/composables/course.mock'
-import {
-  getCourseProgress,
-  getLatestCourseSession,
-  getOpenCourseSession
-} from '@/composables/studyProgress'
-import { AdaptiveQuizAlgorithm } from '@/composables/algorithm'
+import CourseLearningStatus from '@/components/course/CourseLearningStatus.vue'
+import { getCourseById } from '@/composables/course.mock'
+import { getLatestCourseSession, getOpenCourseSession } from '@/composables/studyProgress'
+import { useStartExercise } from '@/composables/useStartExercise'
+import type { Competency, Question } from '@/model/types'
 import studyContentService from '@/services/studyContent.service'
 import { useStudySessionStore } from '@/stores/studySessionStore'
 
 const route = useRoute()
-const router = useRouter()
-const studySessionStore = useStudySessionStore()
+const store = useStudySessionStore()
+const { isStarting, startError, startExercise } = useStartExercise()
+
 const courseId = String(route.params.courseId)
-const courseInformation = ref<{ name?: string; description?: string }>({})
+// Es gibt noch keine echte Kurs-Anbindung, siehe course.mock.ts.
+const course = getCourseById(courseId)
 const competencies = ref<Competency[]>([])
-const totalQuestions = ref(0)
-const isStartingSession = ref(false)
-const sessionStartError = ref<string | null>(null)
-const isLoadingCourse = ref(true)
-const courseLoaded = ref(false)
+const questions = ref<Question[]>([])
+const isLoading = ref(true)
+const isLoaded = ref(false)
+const loadError = ref<string | null>(null)
 const restartDialog = ref(false)
-const openSession = computed(() => getOpenCourseSession(studySessionStore.savedSessions, courseId))
-const lastOpenSessionDate = computed(() =>
-  openSession.value ? format(new Date(openSession.value.updatedAt), 'dd.MM.yyyy, HH:mm') : ''
-)
 
-const latestSession = computed(() =>
-  getLatestCourseSession(studySessionStore.savedSessions, courseId)
-)
-const averageProgress = computed(() => getCourseProgress(latestSession.value, competencies.value))
-const encounteredQuestions = computed(() => {
-  const courseSessions = studySessionStore.savedSessions.filter(
-    (session) => session.courseId === courseId
-  )
-  const encounteredQuestionIds = new Set(
-    courseSessions.flatMap((session) => session.history.map((answer) => answer.questionId))
-  )
+const openSession = computed(() => getOpenCourseSession(store.savedSessions, courseId))
+const latestSession = computed(() => getLatestCourseSession(store.savedSessions, courseId))
 
-  return Math.min(encounteredQuestionIds.size, totalQuestions.value)
+const action = computed(() => {
+  const open = openSession.value
+  if (open?.history.length) {
+    const maximum = open.algorithm.configuration.session.maxQuestionsPerSession
+    return {
+      title: 'Offene Übung',
+      text: `${open.history.length} von höchstens ${maximum} Aufgaben beantwortet. Alles ist gespeichert.`,
+      button: 'Weiter üben'
+    }
+  }
+  // Eine gerade neu begonnene Übung ist noch leer, frühere Antworten zählen trotzdem.
+  if (store.savedSessions.some((item) => item.courseId === courseId && item.history.length)) {
+    return {
+      title: 'Nächste Übung',
+      text: 'Die Aufgaben richten sich nach den bisherigen Antworten.',
+      button: 'Übung starten'
+    }
+  }
+  return {
+    title: 'Erste Übung',
+    text: 'Die Aufgaben passen sich dem Können an. Nach jeder Antwort folgt sofort die Auflösung.',
+    button: 'Übung starten'
+  }
 })
-const learningProgress = computed<ProgressItem[]>(() => {
-  if (!latestSession.value) return []
-  return new AdaptiveQuizAlgorithm(latestSession.value.algorithm.configuration).getProgress(
-    competencies.value,
-    latestSession.value
-  )
-})
-const lastStudySession = computed(() =>
-  latestSession.value ? new Date(latestSession.value.updatedAt) : undefined
-)
+const hasNoQuestions = computed(() => isLoaded.value && questions.value.length === 0)
 
-function loadCourseInformation() {
-  // Es gibt noch keine echte Kurs-Anbindung, daher wird der
-  // Dummy-Kurs aus `course.mock.ts` verwendet - dieselbe Quelle wie in HomeView.
-  courseInformation.value = courseMocks.find((course) => String(course.id) === courseId) ?? {}
-}
-
-onMounted(async () => {
-  loadCourseInformation()
+async function load() {
+  isLoading.value = true
+  loadError.value = null
   try {
-    const [{ competencies: loadedCompetencies, questions }, sessionsLoaded] = await Promise.all([
+    const [content, sessionsLoaded] = await Promise.all([
       studyContentService.getStudyContent(courseId),
-      studySessionStore.loadSavedSessions()
+      store.loadSavedSessions()
     ])
-    competencies.value = loadedCompetencies
-    totalQuestions.value = questions.length
-    courseLoaded.value = sessionsLoaded
-    if (!sessionsLoaded) {
-      sessionStartError.value = studySessionStore.studyContentLoadError
-    }
+    competencies.value = content.competencies
+    questions.value = content.questions
+    isLoaded.value = sessionsLoaded
+    if (!sessionsLoaded) loadError.value = store.studyContentLoadError
   } catch (error) {
-    console.error('Kurs und Lernsitzungen konnten nicht geladen werden.', error)
-    sessionStartError.value = 'Der Kurs konnte nicht geladen werden. Bitte lade die Seite erneut.'
+    console.error('Kurs und Übungen konnten nicht geladen werden.', error)
+    loadError.value = 'Der Kurs konnte nicht geladen werden.'
   } finally {
-    isLoadingCourse.value = false
+    isLoading.value = false
   }
-})
+}
 
-async function startStudySession(restart = false) {
-  if (isStartingSession.value || !courseLoaded.value) return
+function restart() {
   restartDialog.value = false
-  isStartingSession.value = true
-  sessionStartError.value = null
-
-  try {
-    const session = restart
-      ? await studySessionStore.restartCourseSession(courseId)
-      : await studySessionStore.startSession(courseId)
-    if (!session) {
-      sessionStartError.value =
-        studySessionStore.studyContentLoadError ?? 'Die Lernsitzung konnte nicht gestartet werden.'
-      return
-    }
-
-    await router.push({
-      name: 'studySession',
-      params: { courseId, sessionId: session.id }
-    })
-  } catch (error) {
-    console.error('Lernsitzung konnte nicht gestartet werden.', error)
-    sessionStartError.value = 'Die Lernsitzung konnte nicht gestartet werden.'
-    await studySessionStore.loadSavedSessions()
-  } finally {
-    isStartingSession.value = false
-  }
+  void startExercise(courseId, true)
 }
 
-function openCourseSettings() {
-  void router.push({ name: 'courseSettings', params: { courseId } })
-}
+onMounted(load)
 </script>
 
 <template>
-  <v-container class="study-course-page py-8">
-    <StudyCourseHeader
-      :name="courseInformation.name ?? ''"
-      :description="courseInformation.description ?? ''"
-      :progress="averageProgress"
-      :last-study-session="lastStudySession"
-      :total-competencies="competencies.length"
-      :total-questions="totalQuestions"
-      :is-starting-session="isStartingSession"
-      :has-open-session="Boolean(openSession)"
-      :session-actions-disabled="isLoadingCourse || !courseLoaded"
-      @start-session="startStudySession()"
-      @open-settings="openCourseSettings"
-    />
-    <v-alert v-if="sessionStartError" type="error" variant="tonal" class="mb-6">
-      {{ sessionStartError }}
+  <v-container class="page py-6">
+    <h1 class="text-h4 font-weight-bold mb-1">{{ course?.name ?? `Kurs ${courseId}` }}</h1>
+    <p class="text-body-1 text-medium-emphasis mb-5">{{ course?.description }}</p>
+
+    <v-alert v-if="loadError" type="error" variant="tonal" class="mb-6">
+      {{ loadError }}
+      <template #append>
+        <v-btn variant="text" @click="load">Erneut laden</v-btn>
+      </template>
     </v-alert>
-    <v-card
-      v-if="openSession && courseLoaded"
-      color="primary"
-      variant="tonal"
-      class="mb-6"
-      rounded="lg"
-    >
-      <v-card-text class="pa-6">
-        <div class="d-flex align-start ga-3 mb-3">
-          <v-icon icon="mdi-pause-circle-outline" size="32" />
-          <div>
-            <h2 class="text-h6">Deine Lernsession ist noch offen</h2>
-            <p class="text-body-2 mt-1">
-              {{ openSession.history.length }} Aufgaben bearbeitet · zuletzt
-              {{ lastOpenSessionDate }}
-            </p>
-          </div>
-        </div>
-        <p class="text-body-2 mb-4">
-          Deine bisherigen Antworten sind gespeichert. Setze deine Session fort, wann es dir passt.
+    <v-alert v-if="startError" type="error" variant="tonal" class="mb-6">{{ startError }}</v-alert>
+
+    <v-skeleton-loader v-if="isLoading" type="article, list-item-two-line@4" />
+
+    <template v-else-if="isLoaded">
+      <v-card flat border rounded="lg" class="pa-6 mb-10">
+        <p v-if="hasNoQuestions" class="text-body-1 mb-0">
+          In diesem Kurs gibt es noch keine Aufgaben zum Üben.
         </p>
-        <div class="d-flex flex-wrap ga-3">
-          <v-btn
-            color="primary"
-            prepend-icon="mdi-play"
-            :loading="isStartingSession"
-            @click="startStudySession()"
-          >
-            Session fortsetzen
-          </v-btn>
-          <v-btn variant="text" :disabled="isStartingSession" @click="restartDialog = true">
-            Neue Session
-          </v-btn>
-        </div>
-      </v-card-text>
-    </v-card>
+        <template v-else>
+          <h2 class="text-h5 font-weight-bold mb-1">{{ action.title }}</h2>
+          <p class="text-body-1 mb-5">{{ action.text }}</p>
+          <div class="d-flex align-center flex-wrap ga-3">
+            <v-btn
+              color="primary"
+              size="x-large"
+              prepend-icon="mdi-play"
+              :loading="isStarting"
+              @click="startExercise(courseId)"
+            >
+              {{ action.button }}
+            </v-btn>
+            <v-btn
+              v-if="openSession?.history.length"
+              size="large"
+              variant="text"
+              :disabled="isStarting"
+              @click="restartDialog = true"
+            >
+              Neu beginnen
+            </v-btn>
+          </div>
+          <p class="text-body-2 text-medium-emphasis mt-4 mb-0">
+            Pausieren ist jederzeit möglich.
+            <template v-if="latestSession">
+              Zuletzt geübt am {{ format(latestSession.updatedAt, 'dd.MM.yyyy, HH:mm') }} Uhr.
+            </template>
+          </p>
+        </template>
+      </v-card>
+
+      <CourseLearningStatus
+        :course-id="courseId"
+        :competencies="competencies"
+        :questions="questions"
+        :session="latestSession"
+      />
+    </template>
+
     <v-dialog v-model="restartDialog" max-width="500">
-      <v-card title="Neue Lernsession starten?">
+      <v-card title="Neue Übung beginnen?" rounded="lg">
         <v-card-text>
-          Die offene Session wird beendet. Deine bisherigen Antworten und dein Lernfortschritt
-          bleiben erhalten. Danach startet eine neue Session.
+          Die offene Übung wird beendet. Die bisherigen Antworten und der Lernstand bleiben
+          erhalten.
         </v-card-text>
         <v-card-actions>
           <v-spacer />
           <v-btn @click="restartDialog = false">Abbrechen</v-btn>
-          <v-btn color="primary" variant="tonal" @click="startStudySession(true)"
-            >Neue Session starten</v-btn
-          >
+          <v-btn color="primary" variant="flat" @click="restart">Neue Übung beginnen</v-btn>
         </v-card-actions>
       </v-card>
     </v-dialog>
-    <CourseCompetencyOverview
-      :competencies="competencies"
-      :progress="learningProgress"
-      :has-session="Boolean(latestSession)"
-      :encountered-questions="encounteredQuestions"
-    />
   </v-container>
 </template>
 
 <style scoped>
-.study-course-page {
-  max-width: 1100px;
-  margin: 0 auto;
+.page {
+  max-width: 1200px;
 }
 </style>

@@ -1,8 +1,8 @@
 <template>
   <div class="matching">
     <p class="text-body-2 text-medium-emphasis mb-4">
-      Ziehe jedes Element in die passende Kategorie. Du kannst ein Element auch antippen und dann
-      die Kategorie anklicken.
+      Jedes Element in die passende Kategorie ziehen. Alternativ erst das Element und dann die
+      Kategorie anklicken.
     </p>
 
     <v-sheet
@@ -154,8 +154,7 @@ const totalCount = computed(() => (props.configuration.items ?? []).length)
 const assignedCount = computed(() => totalCount.value - unassignedItems.value.length)
 
 function resetAnswer(): void {
-  // Defensiv gegen unvollständige Matching-Konfigurationen (fehlende
-  // items/categories), damit die Session nicht mit einem TypeError abbricht.
+  // Gespeicherte Aufgaben können unvollständig sein; die Übung soll dann nicht abbrechen.
   unassignedItems.value = [...(props.configuration.items ?? [])]
   assignments.value = Object.fromEntries(
     (props.configuration.categories ?? []).map((category) => [category.id, []])
@@ -274,7 +273,6 @@ function moveSelectedTo(categoryId: string | null): void {
   background: rgba(var(--v-theme-primary), 0.06);
 }
 
-/* Lange Elementtexte umbrechen statt abschneiden. */
 .matching__chip {
   height: auto !important;
   min-height: 32px;

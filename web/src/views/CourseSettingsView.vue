@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import axios from 'axios'
-import { courseMocks } from '@/composables/course.mock'
+import DialogConfirm from '@/dialog/DialogConfirm.vue'
 import {
   COMPLETION_PRESETS,
   type CompletionPreset,
@@ -10,45 +10,107 @@ import {
   type StudyAlgorithmConfig,
   type StudyAlgorithmOverrides
 } from '@/model/StudyAlgorithmConfig'
+import { getQuestionCompetencyIds } from '@/composables/qMatrix'
 import studyConfigurationService from '@/services/studyConfiguration.service'
+import { useCourseContentStore } from '@/stores/courseContentStore'
 
+/**
+ * Einstellungen eines Kurses. Oben stehen die beiden Entscheidungen, die fast alle
+ * betreffen, mit ihrer Folge für diesen Kurs; alles Übrige ist eingeklappt.
+ */
 const route = useRoute()
 const courseId = String(route.params.courseId)
-const course = courseMocks.find((item) => String(item.id) === courseId)
+const content = useCourseContentStore()
 
 const configuration = ref<CourseStudyConfiguration | null>(null)
 const form = ref<StudyAlgorithmConfig | null>(null)
-const completionPreset = ref<CompletionPreset | 'custom'>('balanced')
+const isCustomLength = ref(false)
 const isLoading = ref(true)
+const loadError = ref(false)
 const isSaving = ref(false)
-const isResetting = ref(false)
-const snackbarMessage = ref('')
-const snackbarColor = ref<'success' | 'error'>('success')
-const isSnackbarVisible = ref(false)
+const dialogConfirm = ref<typeof DialogConfirm>()
 
-const completionPresetItems = [
-  { title: 'Kurz', value: 'short' },
-  { title: 'Ausgewogen', value: 'balanced' },
-  { title: 'Gründlich', value: 'thorough' },
-  { title: 'Individuell', value: 'custom' }
+const lengthOptions = [10, 20, 30, 50]
+const thoroughnessOptions: { value: CompletionPreset; title: string; text: string }[] = [
+  {
+    value: 'short',
+    title: 'Schnell',
+    text: 'Mindestens 1 Aufgabe je Kompetenz. Gibt einen ersten Eindruck.'
+  },
+  {
+    value: 'balanced',
+    title: 'Ausgewogen',
+    text: 'Mindestens 2 Aufgaben je Kompetenz. Passt für die meisten Kurse.'
+  },
+  {
+    value: 'thorough',
+    title: 'Gründlich',
+    text: 'Mindestens 3 Aufgaben je Kompetenz. Am genauesten, dauert am längsten.'
+  }
 ]
-
 const competencyStrategyItems = [
-  { title: 'Abdeckung und niedriger Lernstand (bisherige Methode)', value: 'coverage-weighted' },
-  { title: 'Erwarteter Informationsgewinn (experimentell)', value: 'expected-information-gain' }
+  { title: 'Standard: Lücken zuerst', value: 'coverage-weighted' },
+  { title: 'Informationsgewinn (experimentell)', value: 'expected-information-gain' }
+]
+const responseScoreModeItems = [
+  { title: 'Anteilig', value: 'continuous' },
+  { title: 'Nur richtig oder falsch', value: 'threshold' }
 ]
 
-const responseScoreModeItems = [
-  { title: 'Kontinuierliche Scores (bisheriges Verhalten)', value: 'continuous' },
-  { title: 'Binär nach Schwellenwert', value: 'threshold' }
-]
+const wholeNumberRule = (min: number, max: number) => (value: unknown) =>
+  (value !== '' &&
+    Number.isInteger(Number(value)) &&
+    Number(value) >= min &&
+    Number(value) <= max) ||
+  `Ganze Zahl von ${min} bis ${max}`
+const thresholdRule = (value: unknown) =>
+  (Number(value) >= 0.01 && Number(value) <= 1) || 'Wert von 0,01 bis 1'
+
+const isDirty = computed(
+  () =>
+    !!form.value &&
+    !!configuration.value &&
+    JSON.stringify(form.value) !== JSON.stringify(configuration.value.effectiveConfig)
+)
+const hasOverrides = computed(() =>
+  Object.values(configuration.value?.overrides ?? {}).some(
+    (group) => Object.keys(group ?? {}).length > 0
+  )
+)
+const isExperimental = computed(
+  () => form.value?.selection.competencyStrategy === 'expected-information-gain'
+)
+
+const lengthChoice = computed({
+  get: () => {
+    const value = form.value?.session.maxQuestionsPerSession ?? 0
+    return isCustomLength.value || !lengthOptions.includes(value) ? 'custom' : value
+  },
+  set: (choice: number | 'custom') => {
+    isCustomLength.value = choice === 'custom'
+    if (form.value && choice !== 'custom') form.value.session.maxQuestionsPerSession = choice
+  }
+})
+
+const thoroughness = computed({
+  get: (): CompletionPreset | 'custom' => {
+    const completion = form.value?.completion
+    return (
+      (Object.keys(COMPLETION_PRESETS) as CompletionPreset[]).find(
+        (preset) =>
+          COMPLETION_PRESETS[preset].minEvidencePerCompetency ===
+            completion?.minEvidencePerCompetency &&
+          COMPLETION_PRESETS[preset].maxUncertainty === completion?.maxUncertainty
+      ) ?? 'custom'
+    )
+  },
+  set: (preset) => {
+    if (form.value && preset !== 'custom') form.value.completion = { ...COMPLETION_PRESETS[preset] }
+  }
+})
 
 const responseScoreMode = computed({
-  get: () =>
-    form.value?.selection.responseScoreThreshold === null ||
-    form.value?.selection.responseScoreThreshold === undefined
-      ? 'continuous'
-      : 'threshold',
+  get: () => (form.value?.selection.responseScoreThreshold == null ? 'continuous' : 'threshold'),
   set: (mode: 'continuous' | 'threshold') => {
     if (!form.value) return
     form.value.selection.responseScoreThreshold =
@@ -56,41 +118,37 @@ const responseScoreMode = computed({
   }
 })
 
-const currentCompletionDescription = computed(() => {
-  if (!form.value) return ''
-  const { minEvidencePerCompetency, maxUncertainty } = form.value.completion
-  return `Der Algorithmus beendet eine Kompetenz erst, wenn mindestens ${minEvidencePerCompetency} ${
-    minEvidencePerCompetency === 1 ? 'Nachweis' : 'Nachweise'
-  } vorliegen und die verbleibende Unsicherheit höchstens ${Math.round(maxUncertainty * 100)} % beträgt.`
-})
-
 const isFormValid = computed(() => {
   if (!form.value) return false
   const { session, selection, completion } = form.value
-  const hasValidResponseScoreThreshold =
-    selection.responseScoreThreshold === null ||
-    (selection.responseScoreThreshold >= 0.01 && selection.responseScoreThreshold <= 1)
   return (
-    Number.isInteger(session.maxQuestionsPerSession) &&
-    session.maxQuestionsPerSession >= 1 &&
-    session.maxQuestionsPerSession <= 200 &&
-    Number.isInteger(selection.stickinessQuestions) &&
-    selection.stickinessQuestions >= 1 &&
-    selection.stickinessQuestions <= 20 &&
-    Number.isInteger(selection.recentQuestionWindow) &&
-    selection.recentQuestionWindow >= 0 &&
-    selection.recentQuestionWindow <= 100 &&
-    selection.difficultyWindow >= 0 &&
-    selection.difficultyWindow <= 1 &&
-    hasValidResponseScoreThreshold &&
-    (selection.competencyStrategy !== 'expected-information-gain' ||
-      (selection.responseScoreThreshold !== null && selection.singleRequiredItemsOnly)) &&
-    Number.isInteger(completion.minEvidencePerCompetency) &&
-    completion.minEvidencePerCompetency >= 1 &&
-    completion.minEvidencePerCompetency <= 10 &&
-    completion.maxUncertainty >= 0.1 &&
-    completion.maxUncertainty <= 0.95
+    wholeNumberRule(1, 200)(session.maxQuestionsPerSession) === true &&
+    wholeNumberRule(1, 20)(selection.stickinessQuestions) === true &&
+    wholeNumberRule(0, 100)(selection.recentQuestionWindow) === true &&
+    wholeNumberRule(1, 10)(completion.minEvidencePerCompetency) === true &&
+    (selection.responseScoreThreshold === null ||
+      thresholdRule(selection.responseScoreThreshold) === true)
   )
+})
+
+/** Was die Auswahl für eine Übung in genau diesem Kurs bedeutet. */
+const consequence = computed(() => {
+  if (!form.value || !isFormValid.value || !content.isLoaded) return ''
+  const { singleRequiredItemsOnly } = form.value.selection
+  const practised = new Set(
+    content.questions
+      .filter((question) => !question.excludeFromAlgorithm)
+      .map(getQuestionCompetencyIds)
+      .filter((ids) => !singleRequiredItemsOnly || ids.length === 1)
+      .flat()
+  ).size
+  const max = Number(form.value.session.maxQuestionsPerSession)
+  if (practised === 0) return 'In diesem Kurs gibt es noch keine Aufgaben zum Üben.'
+  const needed = practised * Number(form.value.completion.minEvidencePerCompetency)
+  const competencies = `${practised} ${practised === 1 ? 'Kompetenz' : 'Kompetenzen'} mit Aufgaben`
+  return needed > max
+    ? `Dieser Kurs hat ${competencies}. Um alle zu prüfen, wären etwa ${needed} Antworten nötig. Eine Übung endet deshalb meist nach ${max} Aufgaben und prüft nur einen Teil.`
+    : `Dieser Kurs hat ${competencies}. Eine Übung dauert etwa ${needed} bis ${max} Aufgaben.`
 })
 
 function onCompetencyStrategyChanged(strategy: string) {
@@ -99,43 +157,18 @@ function onCompetencyStrategyChanged(strategy: string) {
   form.value.selection.singleRequiredItemsOnly = true
 }
 
-function matchesCompletionPreset(
-  value: StudyAlgorithmConfig['completion'],
-  preset: CompletionPreset
-): boolean {
-  const candidate = COMPLETION_PRESETS[preset]
-  return (
-    value.minEvidencePerCompetency === candidate.minEvidencePerCompetency &&
-    value.maxUncertainty === candidate.maxUncertainty
-  )
-}
-
 function setConfiguration(value: CourseStudyConfiguration) {
   configuration.value = value
-  form.value = structuredClone(value.effectiveConfig)
-  completionPreset.value =
-    (Object.keys(COMPLETION_PRESETS) as CompletionPreset[]).find((preset) =>
-      matchesCompletionPreset(value.effectiveConfig.completion, preset)
-    ) ?? 'balanced'
+  discard()
 }
 
-function applyCompletionPreset(preset: CompletionPreset | 'custom') {
-  if (!form.value || preset === 'custom') return
-  form.value.completion = { ...COMPLETION_PRESETS[preset] }
+function discard() {
+  if (!configuration.value) return
+  form.value = JSON.parse(JSON.stringify(configuration.value.effectiveConfig))
+  isCustomLength.value = false
 }
 
-function markCompletionAsCustom() {
-  if (completionPreset.value !== 'custom') {
-    completionPreset.value = 'custom'
-  }
-}
-
-function showSnackbar(message: string, color: 'success' | 'error') {
-  snackbarMessage.value = message
-  snackbarColor.value = color
-  isSnackbarVisible.value = true
-}
-
+/** Speichert nur, was vom Standard abweicht, damit spätere neue Standardwerte wirken. */
 function buildOverrides(
   value: StudyAlgorithmConfig,
   defaults: StudyAlgorithmConfig
@@ -182,38 +215,32 @@ function buildOverrides(
 
 async function loadConfiguration() {
   isLoading.value = true
+  loadError.value = false
   try {
     setConfiguration(await studyConfigurationService.get(courseId))
   } catch (error) {
     console.error('Kurskonfiguration konnte nicht geladen werden.', error)
-    showSnackbar('Die Einstellungen konnten nicht geladen werden.', 'error')
+    loadError.value = true
   } finally {
     isLoading.value = false
   }
 }
 
-async function saveConfiguration() {
-  if (!configuration.value || !form.value) return
-  if (!isFormValid.value) {
-    showSnackbar('Bitte prüfe die eingegebenen Werte.', 'error')
-    return
-  }
+async function store(
+  request: () => Promise<CourseStudyConfiguration>,
+  success: string,
+  failure: string
+) {
   isSaving.value = true
   try {
-    const overrides = buildOverrides(form.value, configuration.value.defaults)
-    setConfiguration(
-      await studyConfigurationService.update(courseId, configuration.value.revision, overrides)
-    )
-    showSnackbar(
-      'Einstellungen gespeichert. Sie gelten für neu gestartete Lernsitzungen.',
-      'success'
-    )
+    setConfiguration(await request())
+    content.showMessage(success, 'success')
   } catch (error) {
-    console.error('Kurskonfiguration konnte nicht gespeichert werden.', error)
-    showSnackbar(
+    console.error(failure, error)
+    content.showMessage(
       axios.isAxiosError(error) && error.response?.status === 409
-        ? 'Die Einstellungen wurden zwischenzeitlich geändert. Lade die Seite neu und versuche es erneut.'
-        : 'Die Einstellungen konnten nicht gespeichert werden.',
+        ? 'Die Einstellungen wurden zwischenzeitlich geändert. Bitte die Seite neu laden und erneut versuchen.'
+        : failure,
       'error'
     )
   } finally {
@@ -221,314 +248,438 @@ async function saveConfiguration() {
   }
 }
 
-async function resetConfiguration() {
-  if (!configuration.value) return
-  isResetting.value = true
-  try {
-    setConfiguration(await studyConfigurationService.reset(courseId, configuration.value.revision))
-    showSnackbar(
-      'Standardeinstellungen wiederhergestellt. Laufende Sitzungen bleiben unverändert.',
-      'success'
-    )
-  } catch (error) {
-    console.error('Kurskonfiguration konnte nicht zurückgesetzt werden.', error)
-    showSnackbar(
-      axios.isAxiosError(error) && error.response?.status === 409
-        ? 'Die Einstellungen wurden zwischenzeitlich geändert. Lade die Seite neu und versuche es erneut.'
-        : 'Die Einstellungen konnten nicht zurückgesetzt werden.',
-      'error'
-    )
-  } finally {
-    isResetting.value = false
-  }
+async function saveConfiguration() {
+  const current = configuration.value
+  const value = form.value
+  if (!current || !value || !isFormValid.value || isSaving.value) return
+  await store(
+    () =>
+      studyConfigurationService.update(
+        courseId,
+        current.revision,
+        buildOverrides(value, current.defaults)
+      ),
+    'Gespeichert. Gilt für neu begonnene Übungen.',
+    'Die Einstellungen konnten nicht gespeichert werden.'
+  )
 }
 
+async function resetConfiguration() {
+  const current = configuration.value
+  if (!current) return
+  const confirmed = await dialogConfirm.value?.openDialog(
+    'Auf Standard zurücksetzen?',
+    'Alle eigenen Einstellungen dieses Kurses gehen verloren. Laufende Übungen bleiben unverändert.',
+    'Zurücksetzen'
+  )
+  if (!confirmed) return
+  await store(
+    () => studyConfigurationService.reset(courseId, current.revision),
+    'Standardeinstellungen wiederhergestellt.',
+    'Die Einstellungen konnten nicht zurückgesetzt werden.'
+  )
+}
+
+onBeforeRouteLeave(
+  async () =>
+    !isDirty.value ||
+    ((await dialogConfirm.value?.openDialog(
+      'Änderungen verwerfen?',
+      'Die Einstellungen sind noch nicht gespeichert.',
+      'Verwerfen'
+    )) ??
+      true)
+)
 onMounted(loadConfiguration)
 </script>
 
 <template>
-  <v-container class="py-8" style="max-width: 900px">
-    <v-card rounded="lg" elevation="2">
-      <v-card-title class="text-h5 pa-6 pb-2">Lernalgorithmus konfigurieren</v-card-title>
-      <v-card-subtitle class="px-6 pb-4">
-        {{ course?.name ?? `Kurs ${courseId}` }}
-      </v-card-subtitle>
+  <v-container class="page py-6">
+    <DialogConfirm ref="dialogConfirm" />
 
-      <v-divider />
+    <v-skeleton-loader v-if="isLoading" type="article, article" />
+    <v-alert v-else-if="loadError" type="error" variant="tonal">
+      Die Einstellungen konnten nicht geladen werden.
+      <template #append>
+        <v-btn variant="text" @click="loadConfiguration">Erneut laden</v-btn>
+      </template>
+    </v-alert>
 
-      <v-card-text class="pa-6">
-        <v-card variant="tonal" color="primary" class="mb-6">
-          <v-card-item prepend-icon="mdi-information-outline">
-            <v-card-text class="text-body-2">
-              Änderungen gelten nur für neue Lernsitzungen. Bereits gestartete Sitzungen behalten
-              ihre ursprünglichen Einstellungen.
-            </v-card-text>
-          </v-card-item>
-        </v-card>
-        <v-card variant="tonal" color="primary" class="mb-6">
-          <v-card-item prepend-icon="mdi-lightbulb-outline">
-            <v-card-text class="text-body-2">
-              Die <strong>Prüftiefe</strong> legt fest, wie sicher das System sein möchte, dass eine
-              Kompetenz beherrscht wird. Ein <strong>Nachweis</strong> ist dabei eine beantwortete
-              Aufgabe, die dem Algorithmus Informationen über diese Kompetenz liefert. Mehr Nachweise
-              und eine geringere Restunsicherheit führen zu einer gründlicheren, aber meist längeren
-              Sitzung.
-            </v-card-text>
-          </v-card-item>
-        </v-card>
-        <div v-if="isLoading" class="d-flex justify-center pa-8">
-          <v-progress-circular indeterminate color="primary" />
+    <v-form v-else-if="form" @submit.prevent="saveConfiguration">
+      <v-card flat border rounded="lg" class="pa-6">
+        <div v-if="consequence" class="consequence mb-6" aria-live="polite">
+          <v-icon icon="mdi-information-outline" color="primary" size="22" />
+          <p class="text-body-1 mb-0">{{ consequence }}</p>
         </div>
 
-        <v-form v-else-if="form && configuration" @submit.prevent="saveConfiguration">
-          <h2 class="text-h6 mb-4">Umfang und Abschluss</h2>
-          <v-row>
-            <v-col cols="12" md="6">
+        <fieldset>
+          <legend class="text-h6 font-weight-bold">Wie lang darf eine Übung sein?</legend>
+          <p class="text-body-1 text-medium-emphasis mb-3">
+            Höchstens so viele Aufgaben werden nacheinander gestellt.
+          </p>
+          <div class="d-flex flex-wrap align-center ga-2">
+            <label v-for="option in lengthOptions" :key="option" class="choice choice--pill">
+              <input v-model="lengthChoice" type="radio" name="length" :value="option" />
+              {{ option }}
+            </label>
+            <label class="choice choice--pill">
+              <input v-model="lengthChoice" type="radio" name="length" value="custom" />
+              Andere
+            </label>
+            <v-text-field
+              v-if="lengthChoice === 'custom'"
+              v-model.number="form.session.maxQuestionsPerSession"
+              type="number"
+              min="1"
+              max="200"
+              aria-label="Aufgaben pro Übung"
+              suffix="Aufgaben"
+              variant="outlined"
+              density="compact"
+              hide-details="auto"
+              class="number"
+              :rules="[wholeNumberRule(1, 200)]"
+            />
+          </div>
+        </fieldset>
+
+        <v-divider class="my-6" />
+
+        <fieldset>
+          <legend class="text-h6 font-weight-bold">
+            Wie genau soll der Lernstand bestimmt werden?
+          </legend>
+          <p class="text-body-1 text-medium-emphasis mb-3">
+            Sind alle Kompetenzen sicher genug eingeschätzt, endet die Übung auch früher.
+          </p>
+          <div class="choices">
+            <label v-for="option in thoroughnessOptions" :key="option.value" class="choice">
+              <input v-model="thoroughness" type="radio" name="thoroughness" :value="option.value" />
+              <span class="d-block font-weight-bold mb-1">{{ option.title }}</span>
+              <span class="d-block text-body-2">{{ option.text }}</span>
+            </label>
+          </div>
+          <p v-if="thoroughness === 'custom'" class="text-body-2 mt-3 mb-0">
+            Zurzeit gelten eigene Werte aus den erweiterten Einstellungen.
+          </p>
+        </fieldset>
+      </v-card>
+
+      <v-expansion-panels class="mt-4">
+        <v-expansion-panel elevation="0" class="advanced">
+          <v-expansion-panel-title>
+            <div>
+              <div class="text-subtitle-1 font-weight-bold">Erweiterte Einstellungen</div>
+              <div class="text-body-2 text-medium-emphasis mt-1">
+                Reihenfolge der Aufgaben, eigene Genauigkeit und Auswahlverfahren
+              </div>
+            </div>
+          </v-expansion-panel-title>
+          <v-expansion-panel-text>
+            <h3 class="text-subtitle-1 font-weight-bold">Reihenfolge der Aufgaben</h3>
+            <div class="setting">
+              <div>
+                <div class="font-weight-medium">Aufgaben am Stück</div>
+                <p>So viele Aufgaben folgen aufeinander, bevor die Kompetenz wechselt.</p>
+              </div>
               <v-text-field
-                v-model.number="form.session.maxQuestionsPerSession"
+                v-model.number="form.selection.stickinessQuestions"
                 type="number"
                 min="1"
-                max="200"
-                label="Maximale Aufgaben pro Sitzung"
-                hint="Die Sitzung endet spätestens nach dieser Anzahl."
-                persistent-hint
-                :rules="[
-                  (value) =>
-                    (Number.isInteger(Number(value)) &&
-                      Number(value) >= 1 &&
-                      Number(value) <= 200) ||
-                    'Erlaubt sind ganze Zahlen von 1 bis 200.'
-                ]"
+                max="20"
+                aria-label="Aufgaben am Stück"
+                variant="outlined"
+                density="compact"
+                hide-details="auto"
+                :rules="[wholeNumberRule(1, 20)]"
               />
-            </v-col>
-            <v-col cols="12" md="6">
-              <v-select
-                v-model="completionPreset"
-                :items="completionPresetItems"
-                label="Prüftiefe des Lernfortschritts"
-                hint="Wie viele Hinweise das System sammelt, bevor es eine Kompetenz als ausreichend geprüft betrachtet."
-                persistent-hint
-                @update:model-value="applyCompletionPreset"
+            </div>
+            <div class="setting">
+              <div>
+                <div class="font-weight-medium">Abstand bis zur Wiederholung</div>
+                <p>So viele andere Aufgaben kommen dran, bevor sich eine wiederholen darf.</p>
+              </div>
+              <v-text-field
+                v-model.number="form.selection.recentQuestionWindow"
+                type="number"
+                min="0"
+                max="100"
+                aria-label="Abstand bis zur Wiederholung"
+                variant="outlined"
+                density="compact"
+                hide-details="auto"
+                :rules="[wholeNumberRule(0, 100)]"
               />
-            </v-col>
-          </v-row>
-          <p class="text-body-2 text-medium-emphasis my-8">
-            {{ currentCompletionDescription }}
-          </p>
-          <v-expansion-panels variant="accordion" class="mb-8">
-            <v-expansion-panel title="Abschlusskriterien individuell anpassen">
-              <v-expansion-panel-text>
-                <p class="text-body-2 text-medium-emphasis mb-4">
-                  Nutze diese Felder, wenn die drei Vorgaben oben nicht genau zu deinem Kurs passen.
-                  Die Werte gelten für jede Kompetenz im Kurs.
+            </div>
+            <div class="setting">
+              <div>
+                <div class="font-weight-medium">Spielraum bei der Schwierigkeit</div>
+                <p>
+                  Wie weit eine Aufgabe leichter oder schwerer sein darf als der geschätzte
+                  Lernstand. Zurzeit ± {{ Math.round(form.selection.difficultyWindow * 100) }} %.
                 </p>
-                <v-row>
-                  <v-col cols="12" md="6">
-                    <v-text-field
-                      v-model.number="form.completion.minEvidencePerCompetency"
-                      type="number"
-                      min="1"
-                      max="10"
-                      label="Benötigte Nachweise je Kompetenz"
-                      hint="Wie viele beantwortete Aufgaben mindestens in die Einschätzung einfließen."
-                      persistent-hint
-                      :rules="[
-                        (value) =>
-                          (Number.isInteger(Number(value)) &&
-                            Number(value) >= 1 &&
-                            Number(value) <= 10) ||
-                          'Erlaubt sind ganze Zahlen von 1 bis 10.'
-                      ]"
-                      @update:model-value="markCompletionAsCustom"
-                    />
-                  </v-col>
-                  <v-col cols="12" md="6">
-                    <div class="text-body-1 mb-1">
-                      Maximale verbleibende Unsicherheit:
-                      <strong>{{ Math.round(form.completion.maxUncertainty * 100) }} %</strong>
-                    </div>
-                    <v-slider
-                      v-model="form.completion.maxUncertainty"
-                      :min="0.1"
-                      :max="0.95"
-                      :step="0.05"
-                      color="primary"
-                      thumb-label
-                      hide-details
-                      @update:model-value="markCompletionAsCustom"
-                    />
-                    <p class="text-body-2 text-medium-emphasis">
-                      Niedrigere Werte verlangen mehr Sicherheit und können mehr Aufgaben erfordern.
-                    </p>
-                  </v-col>
-                </v-row>
-              </v-expansion-panel-text>
-            </v-expansion-panel>
-          </v-expansion-panels>
+              </div>
+              <v-slider
+                v-model="form.selection.difficultyWindow"
+                :min="0.05"
+                :max="0.5"
+                :step="0.05"
+                aria-label="Spielraum bei der Schwierigkeit"
+                color="primary"
+                hide-details
+              />
+            </div>
 
-          <h2 class="text-h6 mb-4">Aufgabenauswahl</h2>
-          <v-row>
-            <v-col cols="12" md="6">
+            <h3 class="text-subtitle-1 font-weight-bold mt-8">Genauigkeit selbst festlegen</h3>
+            <div class="setting">
+              <div>
+                <div class="font-weight-medium">Aufgaben je Kompetenz</div>
+                <p>So viele müssen mindestens beantwortet sein.</p>
+              </div>
+              <v-text-field
+                v-model.number="form.completion.minEvidencePerCompetency"
+                type="number"
+                min="1"
+                max="10"
+                aria-label="Aufgaben je Kompetenz"
+                variant="outlined"
+                density="compact"
+                hide-details="auto"
+                :rules="[wholeNumberRule(1, 10)]"
+              />
+            </div>
+            <div class="setting">
+              <div>
+                <div class="font-weight-medium">Erlaubte Unsicherheit</div>
+                <p>
+                  Je niedriger, desto sicherer die Einschätzung und desto mehr Aufgaben. Zurzeit
+                  {{ Math.round(form.completion.maxUncertainty * 100) }} %.
+                </p>
+              </div>
+              <v-slider
+                v-model="form.completion.maxUncertainty"
+                :min="0.1"
+                :max="0.95"
+                :step="0.05"
+                aria-label="Erlaubte Unsicherheit"
+                color="primary"
+                hide-details
+              />
+            </div>
+
+            <h3 class="text-subtitle-1 font-weight-bold mt-8">Verfahren für Forschung und Vergleich</h3>
+            <div class="setting">
+              <div>
+                <div class="font-weight-medium">Auswahl der nächsten Kompetenz</div>
+                <p>
+                  Standard bevorzugt selten geprüfte Kompetenzen und niedrige Lernstände. Die
+                  experimentelle Methode wählt, was am meisten über den Lernstand verrät.
+                </p>
+              </div>
               <v-select
                 v-model="form.selection.competencyStrategy"
                 :items="competencyStrategyItems"
-                label="Auswahl der Zielkompetenz"
-                hint="Die experimentelle Methode priorisiert Kompetenzen nach erwartetem Informationsgewinn; die bisherige Methode bleibt Standard."
-                persistent-hint
+                aria-label="Auswahl der nächsten Kompetenz"
+                variant="outlined"
+                density="compact"
+                hide-details
                 @update:model-value="onCompetencyStrategyChanged"
               />
-            </v-col>
-            <v-col cols="12" md="6">
+            </div>
+            <div class="setting">
+              <div>
+                <div class="font-weight-medium">Teilweise richtige Antworten</div>
+                <p>
+                  „Anteilig“ zählt jeden richtigen Teil.
+                  <template v-if="isExperimental">
+                    Die experimentelle Methode braucht „Nur richtig oder falsch“.
+                  </template>
+                </p>
+              </div>
               <v-select
                 v-model="responseScoreMode"
                 :items="responseScoreModeItems"
-                label="Bewertung der Antwortscores"
-                hint="Für einen fairen Vergleich müssen beide Methoden mit derselben Score-Regel laufen."
-                persistent-hint
+                :disabled="isExperimental"
+                aria-label="Teilweise richtige Antworten"
+                variant="outlined"
+                density="compact"
+                hide-details
               />
-            </v-col>
-          </v-row>
-          <v-alert
-            v-if="form.selection.competencyStrategy === 'expected-information-gain'"
-            type="info"
-            variant="tonal"
-            class="mb-4"
-          >
-            Experimentelle Methode: Sie wählt die Zielkompetenz, nicht das einzelne Item. Für die
-            Diagnose werden nur Aufgaben mit genau einer erforderlichen Kompetenz berücksichtigt.
-          </v-alert>
-          <v-row v-if="form.selection.responseScoreThreshold !== null">
-            <v-col cols="12" md="6">
+            </div>
+            <div v-if="form.selection.responseScoreThreshold !== null" class="setting">
+              <div>
+                <div class="font-weight-medium">Als richtig gewertet ab</div>
+                <p>1 heißt vollständig richtig, 0,5 heißt zur Hälfte richtig.</p>
+              </div>
               <v-text-field
                 v-model.number="form.selection.responseScoreThreshold"
                 type="number"
                 min="0.01"
                 max="1"
                 step="0.01"
-                label="Richtig ab Score"
-                hint="Scores ab diesem Wert werden für die Wissensaktualisierung als richtig gewertet. Für Sensitivitätsanalysen kann der Wert variiert werden."
-                persistent-hint
-                :rules="[
-                  (value) =>
-                    (Number(value) >= 0.01 && Number(value) <= 1) ||
-                    'Erlaubt sind Werte von 0,01 bis 1.'
-                ]"
-              />
-            </v-col>
-            <v-col cols="12" md="6">
-              <v-checkbox
-                v-model="form.selection.singleRequiredItemsOnly"
-                label="Nur Aufgaben mit genau einer erforderlichen Kompetenz"
-                hint="Dieser Filter muss in beiden Vergleichsbedingungen identisch gesetzt sein."
-                persistent-hint
+                aria-label="Als richtig gewertet ab"
+                variant="outlined"
+                density="compact"
                 hide-details="auto"
+                :rules="[thresholdRule]"
               />
-            </v-col>
-          </v-row>
-          <v-row>
-            <v-col cols="12" md="6">
-              <v-text-field
-                v-model.number="form.selection.stickinessQuestions"
-                type="number"
-                min="1"
-                max="20"
-                label="Aufgaben pro Kompetenzblock"
-                hint="So viele Aufgaben bleiben nacheinander bei derselben Kompetenz, bevor der Fokus wechseln darf."
-                persistent-hint
-                :rules="[
-                  (value) =>
-                    (Number.isInteger(Number(value)) &&
-                      Number(value) >= 1 &&
-                      Number(value) <= 20) ||
-                    'Erlaubt sind ganze Zahlen von 1 bis 20.'
-                ]"
-              />
-            </v-col>
-            <v-col cols="12" md="6">
-              <v-text-field
-                v-model.number="form.selection.recentQuestionWindow"
-                type="number"
-                min="0"
-                max="100"
-                label="Wiederholungsabstand"
-                hint="So viele zuletzt gestellte Aufgaben werden zunächst übersprungen, damit sich Aufgaben nicht direkt wiederholen."
-                persistent-hint
-                :rules="[
-                  (value) =>
-                    (Number.isInteger(Number(value)) &&
-                      Number(value) >= 0 &&
-                      Number(value) <= 100) ||
-                    'Erlaubt sind ganze Zahlen von 0 bis 100.'
-                ]"
-              />
-            </v-col>
-          </v-row>
-
-          <div class="mt-6">
-            <div class="d-flex justify-space-between">
-              <span class="text-body-1">
-                Passende Schwierigkeit
-                <v-tooltip
-                  text="Wie weit die Schwierigkeit einer Aufgabe vom geschätzten Lernstand abweichen darf."
-                >
-                  <template #activator="{ props: tooltipProps }">
-                    <v-icon
-                      v-bind="tooltipProps"
-                      icon="mdi-help-circle-outline"
-                      size="small"
-                      class="ml-1"
-                    />
-                  </template>
-                </v-tooltip>
-              </span>
-              <span class="text-body-2 font-weight-medium">
-                ± {{ Math.round(form.selection.difficultyWindow * 100) }} %
-              </span>
             </div>
-            <v-slider
-              v-model="form.selection.difficultyWindow"
-              :min="0.05"
-              :max="0.5"
-              :step="0.05"
-              color="primary"
-              hide-details
-            />
-            <p class="text-body-2 text-medium-emphasis">
-              Kleinere Werte wählen Aufgaben näher am aktuell geschätzten Kompetenzniveau.
-            </p>
-          </div>
+            <div class="setting">
+              <div>
+                <div class="font-weight-medium">Nur Aufgaben mit genau einer Kompetenz</div>
+                <p>
+                  Aufgaben zu mehreren Kompetenzen kommen dann nicht vor.
+                  <template v-if="isExperimental">
+                    Für die experimentelle Methode ist das Pflicht.
+                  </template>
+                </p>
+              </div>
+              <v-switch
+                v-model="form.selection.singleRequiredItemsOnly"
+                :disabled="isExperimental"
+                aria-label="Nur Aufgaben mit genau einer Kompetenz"
+                color="primary"
+                hide-details
+              />
+            </div>
+          </v-expansion-panel-text>
+        </v-expansion-panel>
+      </v-expansion-panels>
 
-          <v-divider class="my-6" />
+      <v-btn
+        v-if="hasOverrides && !isDirty"
+        variant="text"
+        prepend-icon="mdi-restore"
+        class="mt-4"
+        :loading="isSaving"
+        @click="resetConfiguration"
+      >
+        Auf Standard zurücksetzen
+      </v-btn>
 
-          <div class="d-flex flex-wrap ga-3 justify-end">
-            <v-btn
-              variant="text"
-              prepend-icon="mdi-restore"
-              :loading="isResetting"
-              :disabled="isSaving"
-              @click="resetConfiguration"
-            >
-              Standards wiederherstellen
-            </v-btn>
-            <v-btn
-              type="submit"
-              color="primary"
-              prepend-icon="mdi-content-save"
-              :loading="isSaving"
-              :disabled="isResetting || !isFormValid"
-            >
-              Einstellungen speichern
-            </v-btn>
-          </div>
-        </v-form>
-      </v-card-text>
-    </v-card>
-
-    <v-snackbar v-model="isSnackbarVisible" :color="snackbarColor" :timeout="5000">
-      {{ snackbarMessage }}
-      <template #actions>
-        <v-btn variant="text" @click="isSnackbarVisible = false">Schließen</v-btn>
-      </template>
-    </v-snackbar>
+      <div v-if="isDirty" class="actions">
+        <span class="text-body-1 flex-grow-1">
+          {{ isFormValid ? 'Nicht gespeicherte Änderungen' : 'Ein Wert ist noch nicht gültig' }}
+        </span>
+        <v-btn variant="text" :disabled="isSaving" @click="discard">Verwerfen</v-btn>
+        <v-btn
+          type="submit"
+          color="primary"
+          variant="flat"
+          :loading="isSaving"
+          :disabled="!isFormValid"
+        >
+          Speichern
+        </v-btn>
+      </div>
+    </v-form>
   </v-container>
 </template>
+
+<style scoped>
+.page {
+  max-width: 1200px;
+}
+
+fieldset {
+  border: 0;
+  min-width: 0;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
+}
+
+.choice {
+  position: relative;
+  padding: 16px;
+  border: 1px solid rgb(var(--v-theme-app-border-strong));
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.choice--pill {
+  min-width: 56px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  text-align: center;
+}
+
+/* Die Karte selbst ist der Schalter; das Eingabefeld bleibt für Tastatur und Vorlesen da. */
+.choice input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.choice:hover {
+  background: rgba(var(--v-theme-primary), 0.05);
+}
+
+.choice:has(input:checked) {
+  border-color: rgb(var(--v-theme-primary));
+  box-shadow: inset 0 0 0 1px rgb(var(--v-theme-primary));
+  background: rgba(var(--v-theme-primary), 0.08);
+  color: rgb(var(--v-theme-primary-dark));
+}
+
+.choice:has(input:focus-visible) {
+  outline: 2px solid rgb(var(--v-theme-primary));
+  outline-offset: 2px;
+}
+
+.number {
+  flex: 0 0 170px;
+}
+
+.consequence {
+  display: flex;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 10px;
+  background: rgb(var(--v-theme-app-surface-muted));
+}
+
+.advanced {
+  border: 1px solid rgb(var(--v-theme-app-border));
+}
+
+.setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 260px;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid rgb(var(--v-theme-app-border));
+}
+
+.setting p {
+  margin: 2px 0 0;
+  font-size: 0.875rem;
+  color: rgb(var(--v-theme-app-text-secondary));
+}
+
+.actions {
+  position: sticky;
+  bottom: 12px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  border: 1px solid rgb(var(--v-theme-app-border-strong));
+  border-radius: 10px;
+  background: rgb(var(--v-theme-surface));
+  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.14);
+}
+
+@media (max-width: 600px) {
+  .setting {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+</style>

@@ -163,7 +163,7 @@ const renewOrSignOut = async () => {
 }
 
 // Only return to a route within this application, never to an external URL.
-export const safeReturnPath = (path: unknown): string => (typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && path.split(/[?#]/)[0] !== '/login' ? path : '/')
+const safeReturnPath = (path: unknown): string => (typeof path === 'string' && path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') && path.split(/[?#]/)[0] !== '/login' ? path : '/')
 
 export const signInWithFeedbacksystem = async (returnTo: unknown = '/') => {
   if (standaloneSigningIn.value) return

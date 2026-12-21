@@ -37,7 +37,6 @@ services:
     volumes:
       - ./api/backend/v2:/app
       - api-node-modules:/app/node_modules
-      - ./web:/web:ro
 volumes:
   mongo-data: null
   api-node-modules: null

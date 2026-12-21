@@ -1,6 +1,6 @@
 <template>
   <v-slide-y-transition appear>
-    <v-card class="answer-feedback">
+    <v-card flat border rounded="lg" class="answer-feedback">
       <div class="answer-feedback__accent" :class="`bg-${outcome.color}`" />
 
       <v-card-item class="pa-6 pb-4">
@@ -17,7 +17,7 @@
           {{ outcome.message }}
         </v-card-subtitle>
 
-        <template #append>
+        <template v-if="feedback.outcome === 'partial'" #append>
           <v-progress-circular
             :model-value="scorePercent"
             :color="outcome.color"
@@ -31,9 +31,7 @@
       </v-card-item>
 
       <v-card-text class="px-6 pt-0">
-        <v-chip color="primary" variant="tonal" size="small" class="mb-3">
-          {{ feedback.competencyName }}
-        </v-chip>
+        <CompetencyChip :name="feedback.competencyName" class="mb-3" />
         <p v-if="!feedback.solutionParts" class="text-body-1 font-weight-medium mb-4">
           {{ feedback.questionText }}
         </p>
@@ -146,7 +144,7 @@
                     <div v-if="!item.isCorrect" class="text-caption text-medium-emphasis">
                       {{
                         item.givenCategoryLabel
-                          ? `Du hattest: ${item.givenCategoryLabel}`
+                          ? `Gegebene Antwort: ${item.givenCategoryLabel}`
                           : 'Nicht zugeordnet'
                       }}
                     </div>
@@ -177,7 +175,7 @@
 
             <div v-if="item.expectedAnswer !== null" class="text-body-2 mt-1">
               <div v-if="item.status !== 'correct'" class="text-medium-emphasis">
-                Deine Antwort:
+                Gegebene Antwort:
                 <span class="text-decoration-line-through">{{ item.givenAnswer }}</span>
               </div>
               <div>
@@ -221,6 +219,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref } from 'vue'
+import CompetencyChip from '@/components/CompetencyChip.vue'
 import type {
   AnswerFeedback,
   AnswerFeedbackCellStatus,
@@ -257,7 +256,7 @@ const OUTCOMES = {
     color: 'error',
     icon: 'mdi-close-thick',
     headline: 'Noch nicht richtig',
-    message: 'Vergleiche deine Antwort mit der Auflösung unten.'
+    message: 'Die Auflösung steht unten.'
   }
 } as const
 
@@ -266,8 +265,8 @@ const itemStatus: Record<
   { icon: string; color: string | undefined; label: string | null }
 > = {
   correct: { icon: 'mdi-check-circle', color: 'success', label: 'Richtig' },
-  incorrect: { icon: 'mdi-close-circle', color: 'error', label: 'Falsch' },
-  missed: { icon: 'mdi-alert-circle', color: 'warning', label: 'Nicht gewählt' },
+  incorrect: { icon: 'mdi-close-circle', color: 'error', label: 'Nicht richtig' },
+  missed: { icon: 'mdi-check-circle-outline', color: 'primary', label: 'Wäre richtig' },
   partial: { icon: 'mdi-circle-half-full', color: 'warning', label: 'Fast' },
   neutral: { icon: 'mdi-circle-outline', color: undefined, label: null }
 }
@@ -282,7 +281,6 @@ const cellStatus: Record<
   neutral: { icon: null, color: undefined, label: 'Richtig leer gelassen' }
 }
 
-// Legende nur für Symbole, die in dieser Matrix tatsächlich vorkommen.
 const matrixLegend = computed(() => {
   const used = new Set(props.feedback.matrix?.rows.flatMap((row) => row.cells.map((c) => c.status)))
   return (['correct', 'incorrect', 'missed'] as const).filter((status) => used.has(status))
@@ -312,14 +310,14 @@ const outcome = computed(() => {
     ...base,
     message:
       itemCount <= 1
-        ? 'Knapp daneben. Vergleiche deine Antwort mit der Lösung.'
-        : `${correctItemCount.value} von ${itemCount} ${unit} stimmen. Unten siehst du, wo es gehakt hat.`
+        ? 'Knapp daneben. Die Lösung steht unten.'
+        : `${correctItemCount.value} von ${itemCount} ${unit} stimmen. Unten steht, wo es gehakt hat.`
   }
 })
 
 onMounted(async () => {
   await nextTick()
-  continueButton.value?.$el.focus()
+  continueButton.value?.$el.focus({ preventScroll: true })
 })
 </script>
 

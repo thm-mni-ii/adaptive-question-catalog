@@ -1,5 +1,5 @@
 <template>
-  <v-dialog v-model="deleteDialog" width="500px">
+  <v-dialog v-model="deleteDialog" width="500px" @update:model-value="!$event && _cancel()">
     <v-card :title="deleteTitle" :text="deleteMessage">
       <v-card-actions>
         <v-spacer></v-spacer>
@@ -20,7 +20,6 @@ const deleteTitle = ref<string>('')
 const deleteMessage = ref<string | undefined>(undefined)
 const deleteConfirmBtnText = ref<string | undefined>('Löschen')
 
-// Promis
 const resolvePromise: any = ref(undefined)
 const rejectPromise: any = ref(undefined)
 
@@ -53,7 +52,6 @@ const _cancel = () => {
   resolvePromise.value(false)
 }
 
-// define expose
 defineExpose({
   openDialog
 })

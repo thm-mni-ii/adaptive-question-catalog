@@ -32,7 +32,7 @@ Ein bestätigter Neustart beendet die bisherigen offenen Sessions des Kurses
 nicht gelöscht und fließen weiterhin in den Lernstand ein. Der reguläre
 Frontend-Start setzt vorhandene offene Kurs-Sessions fort, statt weitere
 anzulegen; dies ist keine serverseitige Sperre gegen parallele Starts aus
-mehreren Browsern. Kursunabhängige Starts im Algorithmus-Labor bleiben unverändert.
+mehreren Browsern.
 
 Auch wenn die Aufgabenauswahl keine weitere Aufgabe liefern kann, wird die
 Session dauerhaft beendet. Die Ergebnisansicht unterscheidet Aufgabenlimit,
@@ -43,10 +43,6 @@ Beim Fortsetzen erhalten neu hinzugefügte Kompetenzen den initialen Modellzusta
 Bestehende Zustände bleiben erhalten; entfernte Kompetenzen werden nicht mehr
 für die Auswahl verwendet. Dies ist eine Kompatibilitätsregel für den Prototyp,
 kein unveränderlicher Snapshot aller Aufgaben und Kompetenzen.
-
-Das Algorithmus-Labor verwendet einen eigenen Store, eine eigene Identität und
-einen getrennten Browser-Speicher (`fbs-qcm.algorithm-lab.v1`); produktive
-Session-/Attempt-Endpunkte werden für Lab-Verläufe nicht genutzt.
 
 | Begriff                                     | Bedeutung                                                                                                                                                                   |
 | ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -326,60 +322,6 @@ Lernverbesserung.
 Der vollständige Versuch wurde zweimal ausgeführt; die JSON-Ergebnisse
 waren byte-identisch. Zeitstempel und zufällige Session-IDs werden bewusst
 nicht als experimentelle Ergebnisse exportiert.
-
-## Interaktive Simulation im Algorithmus-Labor
-
-Der Tab **„Simulierter Lernender“** führt eine einzelne adaptive Session mit
-einem künstlichen Lernenden aus. Er ruft denselben Auswahl- und
-Aktualisierungsalgorithmus wie die Lernsession auf, speichert jedoch keine
-Antwortversuche oder Sessions. Der bestehende manuelle Test bleibt im Tab
-**„Manueller Test“** verfügbar.
-
-Vor dem Start wird nur das Vorwissensprofil gewählt. Die Profile setzen die
-Wahrscheinlichkeit, mit der eine Kompetenz zu Simulationsbeginn latent
-beherrscht ist, auf 0,10, 0,35 oder 0,85. Die Oberfläche verwendet fest die
-Standardstrategie `coverage-weighted`; der technische Seed ist intern auf 42
-gesetzt und wird nicht als Einstellung angeboten. Bei gleichen
-Aufgaben-/Kompetenzdaten und gleichem Vorwissensprofil ist der Verlauf dadurch
-reproduzierbar. Zufallsströme für Aufgabenauswahl, Antworten und Lernen sind
-getrennt. Die alternative Strategie `expected-information-gain` bleibt für
-technische Tests und Vergleiche verfügbar, ist aber keine Option im
-vereinfachten Simulationsablauf.
-
-Der Durchlauf ist in folgende Schritte aufgeteilt:
-
-1. Die Simulation zeigt die vom adaptiven Algorithmus ausgewählte Aufgabe und
-   erläutert die angewendeten Auswahlregeln. Die Erklärung beschreibt Regeln
-   und Konfiguration, ist jedoch kein vollständiger interner Kandidaten-Trace.
-2. Vor der Antwort wird die Modellvorhersage
-   `p * (1 - slipRate) + (1 - p) * guessRate` gezeigt. Daneben wird die
-   Antwortwahrscheinlichkeit des künstlichen Lernenden aus seinem separaten,
-   latenten binären Zustand berechnet: `1 - slipRate` bei Beherrschung,
-   andernfalls `guessRate`.
-3. Ein Zufallszug erzeugt die binäre Antwort. Anschließend kann der latente
-   Zustand einer zuvor nicht beherrschten Kompetenz mit `learnRate` in den
-   beherrschten Zustand wechseln. Dieser Übergang ist von der Richtigkeit der
-   gerade erzeugten Antwort unabhängig, wie im zugrunde liegenden BKT-Schema.
-4. Die Antwort wird in-memory an den bestehenden Algorithmus übergeben. Die
-   Oberfläche zeigt danach getrennt den latenten Simulationszustand und die
-   aktualisierte Modellschätzung.
-
-Die Simulation lässt nur Aufgaben mit genau einer erforderlichen Kompetenz zu
-und übergibt ausschließlich binäre Antwortwerte. Insbesondere werden keine
-konkrete Multiple-Choice-Auswahl und kein eingegebener Antworttext simuliert.
-Schrittsteuerung und Autoplay verändern die Lernlogik nicht.
-
-**Wissenschaftliche Einordnung:** Diese Oberfläche ist ein didaktisches
-Erklärungs- und Debugginginstrument, kein empirisches Experiment. Der latente
-Zustand und Antwortprozess sind synthetisch durch Parameter festgelegt; daraus
-folgende Übereinstimmung von Vorhersage und Antwort belegt weder die
-Modellgüte an realen Lernenden noch einen Lernerfolg. Ein Wechsel des
-Vorwissensprofils verändert außerdem die Verteilung der simulierten
-Anfangszustände und nicht die Anfangsschätzung des Algorithmus. Ergebnisse
-sollten daher nicht als Beleg für die Überlegenheit einer Auswahlstrategie
-interpretiert werden. Für wissenschaftliche Vergleiche gelten die separat
-dokumentierten, reproduzierbaren Versuchsbedingungen und Grenzen aus
-[Experiment v1](#ausgeführter-synthetischer-vergleich-experiment-v1).
 
 ## Kompetenzgraph
 

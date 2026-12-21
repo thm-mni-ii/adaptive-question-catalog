@@ -1,12 +1,4 @@
-/**
- * QuestionAttempt-DTOs für v2. Orientiert an web/src/model/types.ts
- * `QuestionAttempt`.
- *
- * Ein QuestionAttempt ist ein unveränderliches Lernereignis (Event-Log) und
- * bildet die fachliche Grundlage für Verlaufsansichten, Reproduzierbarkeit
- * und Knowledge Tracing. Er wird nie aktualisiert oder gelöscht, nur angelegt
- * und gelesen (siehe questionAttempt.repository.ts).
- */
+/** Lernereignis; wird nur angelegt und gelesen, nie geändert oder gelöscht. */
 
 import type { StudySessionReplace } from "./session.model";
 
@@ -33,12 +25,6 @@ export interface QuestionAttempt {
   targetCompetencyId: string;
   competencyIds: string[];
   evaluation: AnswerEvaluation;
-  /**
-   * Rohe Antwort des Nutzers (Checkbox-Auswahl, Fill-in-the-Blank-Strings,
-   * Matrix-Paare, ...). Bewusst generisch/unknown gelassen, da die Struktur
-   * je Fragetyp unterschiedlich ist; Validierung erfolgt bei Bedarf am
-   * jeweiligen Aufrufer, nicht hier.
-   */
   responsePayload?: unknown;
   submittedAt: number;
   responseTimeMs: number;

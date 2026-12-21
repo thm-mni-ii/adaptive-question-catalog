@@ -1,17 +1,21 @@
 <template>
-  <v-dialog v-model="isOpen" class="w-75">
-    <v-card class="ma-4">
+  <v-dialog
+    v-model="isOpen"
+    max-width="900"
+    scrollable
+    @update:model-value="!$event && _cancel()"
+  >
+    <v-card>
       <div>
         <v-card-title class="d-flex justify-space-between align-center">
-          <span class="text-h5 font-weight-medium text-primary"> Bestehende Aufgabe verknüpfen </span>
-          <v-btn icon variant="text" @click="_cancel">
+          <span class="text-h6 font-weight-bold">Vorhandene Aufgaben zuordnen</span>
+          <v-btn icon variant="text" aria-label="Schließen" @click="_cancel">
             <v-icon>mdi-close</v-icon>
           </v-btn>
         </v-card-title>
         <v-card-subtitle class="text-wrap mb-4">
-          Wähle eine oder mehrere Aufgaben aus dem Aufgabenpool, die zusätzlich der Kompetenz "{{
-            competencyName
-          }}" zugeordnet werden sollen.
+          Die gewählten Aufgaben üben dann auch „{{ competencyName }}“. Ihre bisherigen Kompetenzen
+          bleiben erhalten.
         </v-card-subtitle>
       </div>
 
@@ -26,13 +30,15 @@
           show-select
           density="comfortable"
           items-per-page="10"
+          items-per-page-text="Aufgaben pro Seite"
         >
           <template #top>
             <v-text-field
               v-model="search"
+              autofocus
               prepend-inner-icon="mdi-magnify"
               label="Aufgabe suchen"
-              placeholder="Titel oder Text der Aufgabe…"
+              placeholder="Aufgabe suchen"
               variant="outlined"
               density="comfortable"
               single-line
@@ -42,18 +48,18 @@
             />
           </template>
           <!-- eslint-disable-next-line vue/valid-v-slot -->
-          <template #item.questionType="{ value }">
-            <v-chip
-              size="small"
-              variant="tonal"
-              :prepend-icon="questionTypeMeta[value as QuestionType]?.icon"
-            >
-              {{ questionTypeMeta[value as QuestionType]?.label ?? 'Unbekannt' }}
+          <template #item.questionType="{ item }">
+            <v-chip size="small" variant="tonal" :prepend-icon="getQuestionTypeMeta(item).icon">
+              {{ getQuestionTypeMeta(item).label }}
             </v-chip>
           </template>
           <template #no-data>
             <span class="text-medium-emphasis">
-              Alle Aufgaben sind dieser Kompetenz bereits zugeordnet.
+              {{
+                search
+                  ? 'Keine Aufgabe gefunden.'
+                  : 'Alle Aufgaben sind dieser Kompetenz bereits zugeordnet.'
+              }}
             </span>
           </template>
         </v-data-table>
@@ -71,7 +77,7 @@
           :disabled="questionIdsToLink.length === 0"
           @click="_confirm"
         >
-          Verknüpfen
+          Zuordnen
         </v-btn>
       </v-card-actions>
     </v-card>
@@ -81,8 +87,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { Competency, Question } from '@/model/types'
-import type QuestionType from '@/enums/QuestionType'
-import { questionTypeMeta } from '@/composables/questionTypeMeta'
+import { getQuestionTypeMeta } from '@/composables/questionTypeMeta'
 
 const isOpen = ref(false)
 const search = ref('')
@@ -94,27 +99,16 @@ const excludedCompetencyId = ref<string>()
 const resolvePromise: any = ref(undefined)
 
 const headers = [
-  { title: 'Aufgabentyp', key: 'questionType', width: 180 },
-  { title: 'Aufgabe', key: 'text' }
+  { title: 'Aufgabe', key: 'text' },
+  { title: 'Typ', key: 'questionType', width: 180 }
 ]
 
-/**
- * Aufgaben aus dem gesamten Pool, die der übergebenen Kompetenz noch NICHT
- * zugeordnet sind - vermeidet, dass Dozent:innen eine Aufgabe duplizieren,
- * die inhaltlich bereits existiert.
- */
 const linkableQuestions = computed(() => {
   const competencyId = excludedCompetencyId.value
   if (!competencyId) return []
   return allQuestions.value.filter((question) => !question.competencyIds.includes(competencyId))
 })
 
-/**
- * @param competency Kompetenz, der bestehende Aufgaben zugeordnet werden sollen.
- * @param questions Gesamter Aufgabenpool, aus dem ausgewählt werden kann.
- * @returns Promise, das mit den ausgewählten Aufgaben-IDs (string[]) auflöst,
- * oder mit `false`, wenn der Dialog abgebrochen wurde.
- */
 const openDialog = (competency: Competency, questions: Question[]) => {
   competencyName.value = competency.name
   excludedCompetencyId.value = competency.id
