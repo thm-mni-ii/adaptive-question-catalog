@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { ref, watch } from 'vue'
 import type Question from '@/model/Question'
 import type { Choice } from '@/model/questionTypes/Choice'
-import QuestionType from '@/enums/QuestionType'
+import { createConfiguration } from '@/composables/questionDraft'
 
 const props = defineProps<{
   question: Question
-  isNew?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -22,25 +21,10 @@ function isChoiceConfiguration(config: any): config is Choice {
   )
 }
 
-function createDefaultMatrixConfig(): Choice {
-  return {
-    multipleRow: false,
-    multipleColumn: true,
-    answerColumns: [
-      { id: 1, name: 'Spalte 1' },
-      { id: 2, name: 'Spalte 2' }
-    ],
-    optionRows: [
-      { id: 1, text: '', correctAnswers: [] },
-      { id: 2, text: '', correctAnswers: [] }
-    ]
-  }
-}
-
 function normalizeMatrixQuestion(q: Question): Question {
   const copy = JSON.parse(JSON.stringify(q)) as Question
   if (!isChoiceConfiguration(copy.questionConfiguration)) {
-    copy.questionConfiguration = createDefaultMatrixConfig()
+    copy.questionConfiguration = createConfiguration('Matrix')
   } else {
     copy.questionConfiguration.multipleColumn = true
     if (!copy.questionConfiguration.answerColumns || copy.questionConfiguration.answerColumns.length === 0) {
@@ -145,30 +129,10 @@ const toggleCorrectAnswer = (rowIndex: number, columnId: number, isSelected: boo
     }
   }
 }
-
-onMounted(() => {
-  if (
-    props.isNew &&
-    (!props.question.questionConfiguration || !isChoiceConfiguration(props.question.questionConfiguration))
-  ) {
-    localQuestion.value = {
-      text: props.question.text ?? '',
-      competencyIds: props.question.competencyIds ?? [],
-      questionType: QuestionType.Choice,
-      difficulty: props.question.difficulty ?? 0.5,
-      questionConfiguration: createDefaultMatrixConfig()
-    } as Question
-  }
-})
 </script>
 
 <template>
   <div class="mt-4">
-    <v-alert type="info" variant="tonal" density="comfortable" class="mb-4">
-      Definiere die <strong>Spalten</strong> (z. B. Bewertungskriterien) und die <strong>Zeilen</strong> (z. B. Aussagen) der Matrix. Markiere die jeweils zutreffenden Checkboxen.
-    </v-alert>
-
-    <!-- 1. Spalten definieren -->
     <div class="d-flex align-center mb-1">
       <v-avatar size="24" color="primary" class="mr-2">
         <span class="text-caption font-weight-bold">1</span>
@@ -176,7 +140,7 @@ onMounted(() => {
       <h3 class="text-subtitle-1 font-weight-medium">Spalten definieren</h3>
     </div>
     <p class="text-caption text-medium-emphasis mb-3">
-      Die Spaltenüberschriften der Matrix (z. B. „Richtig“ / „Falsch“ oder „Vorteil“ / „Nachteil“).
+      Zum Beispiel „Richtig“ und „Falsch“ oder „Vorteil“ und „Nachteil“.
     </p>
 
     <div
@@ -190,6 +154,7 @@ onMounted(() => {
       <v-text-field
         v-model="column.name"
         :label="`Spalte ${colIndex + 1}`"
+        variant="outlined"
         density="compact"
         hide-details
         required
@@ -224,26 +189,25 @@ onMounted(() => {
 
     <v-divider class="my-4" />
 
-    <!-- 2. Zeilen und Zuordnungen -->
     <div class="d-flex align-center mb-1">
       <v-avatar size="24" color="primary" class="mr-2">
         <span class="text-caption font-weight-bold">2</span>
       </v-avatar>
-      <h3 class="text-subtitle-1 font-weight-medium">Zeilen & Richtige Antworten</h3>
+      <h3 class="text-subtitle-1 font-weight-medium">Aussagen und richtige Antworten</h3>
     </div>
     <p class="text-caption text-medium-emphasis mb-3">
-      Trage für jede Zeile eine Aussage oder Option ein und markiere die zutreffenden Spalten.
+      Je Zeile eine Aussage eintragen und anhaken, was zutrifft. Leere Zeilen werden nicht gespeichert.
     </p>
 
     <v-table density="comfortable" class="mb-4">
       <thead>
         <tr>
-          <th class="text-left" style="min-width: 250px">Aussage / Zeile</th>
+          <th class="text-left" style="min-width: 320px; width: 60%">Aussage / Zeile</th>
           <th
             v-for="column in localQuestion.questionConfiguration.answerColumns"
             :key="column.id"
             class="text-center"
-            style="min-width: 100px"
+            style="min-width: 80px"
           >
             {{ column.name || `Spalte` }}
           </th>
@@ -256,9 +220,12 @@ onMounted(() => {
           :key="row.id"
         >
           <td class="py-2">
-            <v-text-field
+            <v-textarea
               v-model="row.text"
               :label="`Zeile ${rowIndex + 1}`"
+              variant="outlined"
+              rows="1"
+              auto-grow
               density="compact"
               hide-details
               required

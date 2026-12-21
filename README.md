@@ -11,8 +11,7 @@ mit PKCE oder innerhalb des FBS per iFrame-Token-Bridge.
 | Pfad | Inhalt |
 | --- | --- |
 | `web/` | Frontend und nginx-Produktionsimage |
-| `api/backend/v2/` | Aktuell verwendetes Backend |
-| `api/backend/` | Legacy-Backend; wird nicht durch Compose oder das Produktionsmanifest gestartet |
+| `api/backend/v2/` | Backend |
 | `docker-compose.yaml` | Lokale API und MongoDB |
 | `k3s-portainer.yaml` | Kubernetes-Manifest für Portainer / k3s |
 
@@ -93,17 +92,16 @@ Die Redirect-URI muss im FBS und in `OIDC_REDIRECT_URIS` exakt übereinstimmen.
 Anschließend die Anwendung auf Port 8086 öffnen und den Anmeldebutton nutzen
 oder sie in der FBS-Navigation öffnen. Passwörter werden beim FBS eingegeben.
 
-### Optionale Beispieldaten
+### Mitgelieferter Aufgabenkatalog
 
-Neue Datenbanken sind zunächst leer. Für eine leere lokale Datenbank kann
-der Seed manuell gestartet werden:
+Kompetenzen und Aufgaben liegen in
+[`catalog.json`](api/backend/v2/src/catalog/catalog.json) und sind Teil des
+API-Images. Beim Start importiert die API den Katalog, wenn die Datenbank weder
+Aufgaben noch eigene Kompetenzen enthält, lokal wie auf dem Server. Vorhandene
+Inhalte werden nie überschrieben oder gelöscht.
 
-```sh
-docker compose exec api npm run seed
-```
-
-Der Seed verweigert nicht leere Datenbanken. Er wird weder beim Start noch
-in CI oder beim Deployment automatisch ausgeführt.
+Änderungen über die Oberfläche stehen nur in der jeweiligen Datenbank. Eine
+geänderte `catalog.json` wirkt nur auf noch leere Datenbanken.
 
 ## Webprojekt bauen
 
@@ -134,7 +132,7 @@ einem Neustart des Web-Pods wirksam.
 
 ## Backend bauen
 
-Das aktuelle Backend liegt in `api/backend/v2`. Ausgehend vom Repository-Root:
+Das Backend liegt in `api/backend/v2`. Ausgehend vom Repository-Root:
 
 ```sh
 cd api/backend/v2
@@ -161,20 +159,20 @@ Das Image enthält die kompilierte API mit Produktionsabhängigkeiten und starte
 `OIDC_TOKEN_URI`, `OIDC_CLIENT_ID` und `OIDC_REDIRECT_URIS`.
 `OIDC_CLIENT_SECRET` wird nur für einen `CONFIDENTIAL`-Client gesetzt.
 
-## Tests und CI/CD
+## Prüfungen und CI/CD
 
-Tests werden nach `npm ci` im jeweiligen Projektverzeichnis ausgeführt:
+Das Projekt hat keine automatisierten Tests. Geprüft werden Typen und Builds,
+nach `npm ci` im jeweiligen Projektverzeichnis:
 
 | Verzeichnis | Befehl | Prüfung |
 | --- | --- | --- |
-| `web/` | `npm test` | Frontend-Tests |
-| `web/` | `npm run type-check:tests` | Typprüfung der Tests |
-| `api/backend/v2/` | `npm test` | Backend-Tests mit isolierten Testdatenbanken |
-| `api/backend/v2/` | `npx --no-install tsc --noEmit -p tsconfig.seed.json` | Typprüfung des Seeds |
+| `web/` | `npm run build` | Typprüfung und Build |
+| `web/` | `npm run type-check:evaluation` | Typprüfung des Auswahlvergleichs |
+| `api/backend/v2/` | `npm run build` | Typprüfung und Build |
+| `api/backend/v2/` | `npx --no-install tsc --noEmit -p tsconfig.seed.json` | Typprüfung der Hilfsskripte |
 
 Die [CI](.github/workflows/ci.yml) prüft bei Pull Requests sowie Pushes auf
-`main` und `dev` Tests, Typen, Web- und Backend-Builds einschließlich des
-Legacy-Backends sowie beide Produktionsimages.
+`main` und `dev` Typen, Web- und Backend-Build sowie beide Produktionsimages.
 Der [Publish-Workflow](.github/workflows/cd.yml) veröffentlicht bei Pushes auf
 `main` die Images `ghcr.io/<owner>/<repo>-api` und
 `ghcr.io/<owner>/<repo>-web`, jeweils als `latest` und

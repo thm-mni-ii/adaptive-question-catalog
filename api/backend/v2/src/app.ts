@@ -7,7 +7,6 @@ import { createSessionRouter } from "./session/session.routes";
 import { errorHandler } from "./shared/http";
 import { createStudyConfigurationRouter } from "./studyConfiguration/studyConfiguration.routes";
 
-/** Baut die Express-App auf, ohne sie zu starten. Von Tests direkt nutzbar. */
 export function createApp(db: Db): Express {
   const app = express();
 

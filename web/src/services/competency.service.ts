@@ -2,12 +2,6 @@ import apiV2 from '@/services/apiV2Client'
 import type { Competency } from '@/model/types'
 import type { AxiosResponse } from 'axios'
 
-/**
- * Service für die v2-Competency-API (`api/backend/v2/src/competency`).
- * Ersetzt das alte "Tags"-Konzept: Aufgaben werden nicht mehr mit Freitext-Tags
- * versehen, sondern mit existierenden Competencies verknüpft (siehe
- * `question.service.ts`, `competencyIds`).
- */
 class CompetencyService {
   getAllCompetencies(): Promise<AxiosResponse<Competency[]>> {
     return apiV2.get('/competencies')

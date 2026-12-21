@@ -13,13 +13,15 @@ Die API läuft mit Hot Reload. Alle lokalen Werte stehen direkt in
 `docker-compose.yaml`; keine Secret-`.env` anlegen.
 Produktionsgeheimnisse werden ausschließlich über Portainer-Secrets injiziert.
 
-Prüfungen im API-Verzeichnis: `npm ci`, `npm test`, `npm run build`
+Prüfungen im API-Verzeichnis: `npm ci`, `npm run build`
 und `npx --no-install tsc --noEmit -p tsconfig.seed.json`.
-Tests verwenden isolierte MongoMemoryServer-Datenbanken und nur im
-Testprozess aktivierte HS256-Fixtures. Im Betrieb werden FBS-RS256-Tokens
-mit Ablauf und Nutzer-ID geprüft.
+Angenommen werden nur FBS-RS256-Tokens mit Ablauf und Nutzer-ID.
 
-`npm run seed` importiert manuell in eine leere Datenbank; es ist kein Reset.
-Aus dem Hot-Reload-Setup: `docker compose exec api npm run seed`.
+Fragen, Kompetenzen und Kurseinstellungen lesen alle angemeldeten Nutzer.
+Anlegen, Ändern und Löschen erfordert die globale FBS-Rolle `ADMIN` oder
+`MODERATOR`; andere Rollen erhalten 403.
+
+Beim Start importiert die API `src/catalog/catalog.json`, wenn die Datenbank
+weder Aufgaben noch eigene Kompetenzen enthält. Es ist kein Reset.
 `npm run migrate:matching-questions` ist eine separate manuelle Datenmigration.
-CI und Deployment starten diese Befehle nicht.
+CI und Deployment starten diesen Befehl nicht.

@@ -29,10 +29,6 @@ function toQuestion(doc: WithId<QuestionDocument>): Question {
   };
 }
 
-/**
- * Kapselt sämtlichen Mongo-Zugriff für Questions. Controller kennen keine
- * ObjectId/Collection-Details, nur diese Schnittstelle.
- */
 export class QuestionRepository {
   private readonly collection: Collection<QuestionDocument>;
   private readonly competencies: CompetencyRepository;

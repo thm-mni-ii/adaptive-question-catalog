@@ -1,26 +1,16 @@
-// stores/studySessionStore.ts
-// ============================================================
-// REFACTORED: Nutzt konsolidierte Competencies
-// ============================================================
-
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 
 import { AdaptiveQuizAlgorithm, createSession } from '@/composables/algorithm'
 import { getAuthenticatedStudentId } from '@/services/apiV2Client'
 import studyContentService from '@/services/studyContent.service'
-import {
-  studyProgressRepository,
-  algorithmLabProgressRepository,
-  type StudyProgressRepository
-} from '@/services/studyProgress.repository'
+import { studyProgressRepository as repository } from '@/services/studyProgress.repository'
 import studyConfigurationService from '@/services/studyConfiguration.service'
 import { DEFAULT_STUDY_ALGORITHM_CONFIG } from '@/model/StudyAlgorithmConfig'
 import { getOpenCourseSession } from '@/composables/studyProgress'
 
 import type {
   AnswerEvaluation,
-  AnswerResult,
   Competency,
   QuestionAttempt,
   NextQuestion,
@@ -28,24 +18,17 @@ import type {
   StudySession
 } from '@/model/types'
 
-function createStudySessionState(
-  repository: StudyProgressRepository,
-  defaultStudentId: () => string
-) {
+export const useStudySessionStore = defineStore('studySession', () => {
   let algo = new AdaptiveQuizAlgorithm()
 
   const competencies_ref = ref<Competency[]>([])
   const questions_ref = ref<Question[]>([])
-  const isLoadingStudyContent = ref(false)
   const studyContentLoadError = ref<string | null>(null)
   const savedSessions = ref<StudySession[]>([])
-  const isLoadingSavedSessions = ref(false)
 
   const session = ref<StudySession | null>(null)
 
   const currentQuestion = ref<NextQuestion | null>(null)
-
-  const lastResult = ref<AnswerResult | null>(null)
 
   const isComplete = ref(false)
   const attempts = ref<QuestionAttempt[]>([])
@@ -59,16 +42,20 @@ function createStudySessionState(
       session.value.history.length >=
       session.value.algorithm.configuration.session.maxQuestionsPerSession
     ) {
-      return 'Das Aufgabenlimit dieser Session ist erreicht.'
+      return 'Alle Aufgaben dieser Übung sind beantwortet.'
     }
     const completion = algo.getCompletionStatus(
       competencies_ref.value,
       questions_ref.value,
       session.value
     )
-    return completion.isComplete
-      ? 'Für die verfügbaren Kompetenzen liegt ausreichend Evidenz vor. Das bedeutet nicht automatisch, dass alle Kompetenzen beherrscht werden.'
-      : 'Es steht aktuell keine weitere geeignete Aufgabe zur Verfügung. Deine bisherigen Antworten bleiben erhalten.'
+    if (completion.isComplete) {
+      return 'Die Antworten reichen für eine Einschätzung aller Kompetenzen. Das heißt nicht automatisch, dass alle schon sitzen.'
+    }
+    // Gibt es noch passende Aufgaben, wurde die Übung durch einen Neubeginn beendet.
+    return algo.nextQuestion(competencies_ref.value, questions_ref.value, session.value)
+      ? 'Diese Übung wurde vorzeitig beendet. Die Antworten zählen trotzdem zum Lernstand.'
+      : 'Es steht aktuell keine weitere geeignete Aufgabe zur Verfügung. Die bisherigen Antworten bleiben erhalten.'
   })
 
   const progress = computed(() => {
@@ -77,42 +64,15 @@ function createStudySessionState(
     return algo.getProgress(competencies_ref.value, session.value)
   })
 
-  const excludedQuestionIds = computed(() => session.value?.excludedQuestionIds ?? [])
-
-  const overallScore = computed(() => {
-    if (!session.value) return 0
-
-    return algo.getOverallScore(competencies_ref.value, session.value)
-  })
-
-  const overallProgress = computed(() => overallScore.value)
-
   const sessionProgress = computed(() => {
     if (!session.value) return 0
     const maximum = session.value.algorithm.configuration.session.maxQuestionsPerSession
     return Math.min(100, (session.value.history.length / maximum) * 100)
   })
 
-  const sessionProgressLabel = computed(() => {
-    const maximum =
-      session.value?.algorithm.configuration.session.maxQuestionsPerSession ??
-      DEFAULT_STUDY_ALGORITHM_CONFIG.session.maxQuestionsPerSession
-    if (!session.value) return `0 / ${maximum} Aufgaben`
-    return `${session.value.history.length} / ${maximum} Aufgaben`
-  })
-
   const historyCount = computed(() => session.value?.history.length ?? 0)
 
-  function setCompetencies(values: Competency[]) {
-    competencies_ref.value = values
-  }
-
-  function setQuestions(values: Question[]) {
-    questions_ref.value = values
-  }
-
   async function loadStudyContent(courseId?: string): Promise<boolean> {
-    isLoadingStudyContent.value = true
     studyContentLoadError.value = null
 
     try {
@@ -124,16 +84,14 @@ function createStudySessionState(
     } catch (error) {
       console.error('Lerninhalte konnten nicht geladen werden.', error)
       studyContentLoadError.value =
-        'Lerninhalte konnten nicht geladen werden. Stelle sicher, dass das v2-Backend läuft und seed-Daten vorhanden sind.'
+        'Die Aufgaben konnten nicht geladen werden. Bitte später erneut versuchen.'
       return false
-    } finally {
-      isLoadingStudyContent.value = false
     }
   }
 
   async function startSession(
     courseId?: string,
-    studentId = defaultStudentId()
+    studentId = getAuthenticatedStudentId()
   ): Promise<StudySession | null> {
     if (isSavingAnswer.value) {
       throw new Error('Die aktuelle Antwort wird noch gespeichert.')
@@ -145,7 +103,7 @@ function createStudySessionState(
       if (openSession) {
         if (!(await resumeSession(openSession.id))) {
           studyContentLoadError.value =
-            studyContentLoadError.value ?? 'Die offene Lernsitzung konnte nicht geladen werden.'
+            studyContentLoadError.value ?? 'Die offene Übung konnte nicht geladen werden.'
           return null
         }
         return session.value
@@ -157,12 +115,12 @@ function createStudySessionState(
     }
 
     if (competencies_ref.value.length === 0) {
-      studyContentLoadError.value = 'Es sind keine Kompetenzen für eine Lernsitzung verfügbar.'
+      studyContentLoadError.value = 'In diesem Kurs gibt es noch keine Kompetenzen zum Üben.'
       return null
     }
 
     if (questions_ref.value.length === 0) {
-      studyContentLoadError.value = 'Für diesen Kurs sind keine Lernaufgaben verfügbar.'
+      studyContentLoadError.value = 'In diesem Kurs gibt es noch keine Aufgaben.'
       return null
     }
 
@@ -195,12 +153,9 @@ function createStudySessionState(
     needsRecovery.value = false
 
     currentQuestion.value = null
-    lastResult.value = null
     isComplete.value = false
 
-    // Persistente Adapter (z.B. HTTP) können eine andere id zurückgeben, als
-    // lokal generiert wurde (serverseitig vergebene id) – die Session
-    // übernimmt daher den vom Repository zurückgegebenen Datensatz.
+    // Die ID vergibt der Server, deshalb zählt der zurückgegebene Datensatz.
     session.value = await repository.createSession(newSession)
     algo = new AdaptiveQuizAlgorithm(session.value.algorithm.configuration)
 
@@ -225,24 +180,21 @@ function createStudySessionState(
     return session.value
   }
 
-  async function loadSavedSessions(studentId = defaultStudentId()): Promise<boolean> {
-    isLoadingSavedSessions.value = true
+  async function loadSavedSessions(studentId = getAuthenticatedStudentId()): Promise<boolean> {
     studyContentLoadError.value = null
     try {
       savedSessions.value = await repository.getStudentSessions(studentId)
       return true
     } catch (error) {
       console.error('Gespeicherte Lernsitzungen konnten nicht geladen werden.', error)
-      studyContentLoadError.value = 'Gespeicherte Lernsitzungen konnten nicht geladen werden.'
+      studyContentLoadError.value = 'Die bisherigen Übungen konnten nicht geladen werden.'
       return false
-    } finally {
-      isLoadingSavedSessions.value = false
     }
   }
 
   async function restartCourseSession(courseId: string): Promise<StudySession | null> {
     assertSessionMutable()
-    const studentId = defaultStudentId()
+    const studentId = getAuthenticatedStudentId()
     const studentSessions = await repository.getStudentSessions(studentId)
     for (const openSession of studentSessions.filter(
       (item) => item.courseId === courseId && item.completedAt == null
@@ -313,17 +265,14 @@ function createStudySessionState(
       const model = session.value.algorithm.configuration.model
       const predictionBefore = mastery * (1 - model.slipRate) + (1 - mastery) * model.guessRate
 
-      // Stickiness-Logik: Aktualisiere currentCompetencyId und questionsInCurrentCompetency
       const targetCompetencyId = current.targetCompetency.id
       const sessionWithStickiness: StudySession =
         session.value.currentCompetencyId === targetCompetencyId
           ? {
-              // Gleiche Kompetenz: Counter incrementieren
               ...session.value,
               questionsInCurrentCompetency: session.value.questionsInCurrentCompetency + 1
             }
           : {
-              // Neue Kompetenz: Reset auf 1
               ...session.value,
               currentCompetencyId: targetCompetencyId,
               questionsInCurrentCompetency: 1
@@ -365,15 +314,11 @@ function createStudySessionState(
         sessionStateAfter
       }
 
-      // Persistente Adapter können eine andere id zurückgeben (serverseitig
-      // vergeben) – der lokale Verlauf übernimmt daher den zurückgegebenen
-      // Datensatz statt der lokal generierten id.
       const savedAttempt = await repository.saveAttempt(attempt)
       attempts.value = [...attempts.value, savedAttempt]
       await repository.saveSession(updatedState)
       session.value = updatedState
 
-      lastResult.value = result
       isComplete.value = result.sessionComplete
       if (result.sessionComplete) {
         currentQuestion.value = null
@@ -391,7 +336,6 @@ function createStudySessionState(
     }
   }
 
-  /** Lädt einen zuvor gespeicherten Lernstand und setzt die Sitzung fort. */
   async function resumeSession(sessionId: string): Promise<boolean> {
     if (isSavingAnswer.value) {
       throw new Error('Die aktuelle Antwort wird noch gespeichert.')
@@ -428,7 +372,6 @@ function createStudySessionState(
     attempts.value = savedAttempts
     needsRecovery.value = false
     currentQuestion.value = null
-    lastResult.value = null
     isComplete.value = savedSession.completedAt != null
     if (isComplete.value) {
       questionPresentedAt.value = null
@@ -438,80 +381,12 @@ function createStudySessionState(
     return true
   }
 
-  async function excludeQuestion(questionId: string) {
-    assertSessionMutable()
-    if (!session.value) {
-      return
-    }
-
-    if (session.value.excludedQuestionIds.includes(questionId)) {
-      return
-    }
-
-    const updatedSession = {
-      ...session.value,
-      excludedQuestionIds: [...session.value.excludedQuestionIds, questionId],
-      updatedAt: Math.max(Date.now(), session.value.updatedAt + 1)
-    }
-
-    await repository.saveSession(updatedSession)
-    session.value = updatedSession
-
-    if (currentQuestion.value?.question.id === questionId) {
-      await advance()
-    }
-  }
-
-  async function includeQuestion(questionId: string) {
-    assertSessionMutable()
-    if (!session.value) {
-      return
-    }
-
-    if (!session.value.excludedQuestionIds.includes(questionId)) {
-      return
-    }
-
-    const updatedSession = {
-      ...session.value,
-      excludedQuestionIds: session.value.excludedQuestionIds.filter((id) => id !== questionId),
-      updatedAt: Math.max(Date.now(), session.value.updatedAt + 1)
-    }
-
-    await repository.saveSession(updatedSession)
-    session.value = updatedSession
-  }
-
-  async function setExcludedQuestions(questionIds: string[]) {
-    assertSessionMutable()
-    if (!session.value) {
-      return
-    }
-
-    const uniqueQuestionIds = [...new Set(questionIds)]
-
-    const updatedSession = {
-      ...session.value,
-      excludedQuestionIds: uniqueQuestionIds,
-      updatedAt: Math.max(Date.now(), session.value.updatedAt + 1)
-    }
-
-    await repository.saveSession(updatedSession)
-    session.value = updatedSession
-
-    if (currentQuestion.value && uniqueQuestionIds.includes(currentQuestion.value.question.id)) {
-      await advance()
-    }
-  }
-
-  // Reset
   function resetSession() {
     if (isSavingAnswer.value) {
       throw new Error('Die aktuelle Antwort wird noch gespeichert.')
     }
     session.value = null
     currentQuestion.value = null
-    lastResult.value = null
     isComplete.value = false
     attempts.value = []
     questionPresentedAt.value = null
@@ -525,40 +400,24 @@ function createStudySessionState(
   }
 
   return {
-    // state
     competencies: competencies_ref,
     questions: questions_ref,
-    isLoadingStudyContent,
-    isLoadingSavedSessions,
     studyContentLoadError,
 
     session,
     savedSessions,
     currentQuestion,
-    lastResult,
     isComplete,
     attempts,
     isSavingAnswer,
     needsRecovery,
 
-    // computed
     progress,
     completionMessage,
-    overallScore,
-    overallProgress,
     sessionProgress,
-    sessionProgressLabel,
     historyCount,
-    excludedQuestionIds,
 
-    // actions
-    setCompetencies,
-    setQuestions,
-    loadStudyContent,
     loadSavedSessions,
-    setExcludedQuestions,
-    excludeQuestion,
-    includeQuestion,
 
     startSession,
     restartCourseSession,
@@ -567,12 +426,4 @@ function createStudySessionState(
     submitAnswer,
     resetSession
   }
-}
-
-export const useStudySessionStore = defineStore('studySession', () =>
-  createStudySessionState(studyProgressRepository, getAuthenticatedStudentId)
-)
-
-export const useAlgorithmLabSessionStore = defineStore('algorithmLabSession', () =>
-  createStudySessionState(algorithmLabProgressRepository, () => 'algorithm-lab')
-)
+})

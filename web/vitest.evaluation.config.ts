@@ -1,9 +1,9 @@
-import { mergeConfig, defineConfig } from 'vitest/config'
-import base from './vitest.config'
+import { fileURLToPath, URL } from 'node:url'
+import { defineConfig } from 'vitest/config'
 
-export default mergeConfig(
-  base,
-  defineConfig({
-    test: { include: ['evaluation/run.evaluation.ts'], exclude: ['tests/**'], reporters: ['verbose'], silent: false }
-  })
-)
+export default defineConfig({
+  resolve: {
+    alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) }
+  },
+  test: { include: ['evaluation/run.evaluation.ts'], reporters: ['verbose'], silent: false }
+})

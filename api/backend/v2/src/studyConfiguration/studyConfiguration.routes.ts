@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { Db } from "mongodb";
-import { authenticateToken } from "../middleware/authenticateToken";
+import { authenticateToken, requireEditor } from "../middleware/authenticateToken";
 import { asyncHandler } from "../shared/http";
 import { StudyConfigurationController } from "./studyConfiguration.controller";
 import { StudyConfigurationRepository } from "./studyConfiguration.repository";
@@ -19,11 +19,13 @@ export function createStudyConfigurationRouter(db: Db): Router {
   router.put(
     "/courses/:courseId/study-configuration",
     authenticateToken,
+    requireEditor,
     asyncHandler(controller.update)
   );
   router.delete(
     "/courses/:courseId/study-configuration",
     authenticateToken,
+    requireEditor,
     asyncHandler(controller.reset)
   );
 

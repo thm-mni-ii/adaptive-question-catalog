@@ -16,11 +16,7 @@ function toQuestionType(value: unknown): QuestionType | null {
   if (value === QuestionType.FillInTheBlanks || value === 'fill-in-the-blank') {
     return QuestionType.FillInTheBlanks
   }
-  // 'matching' ist der Legacy-/Backend-v2-String für Zuordnungsaufgaben (siehe
-  // EditQuestion.vue). Er wurde hier fälschlich der Choice-Gruppe zugeordnet,
-  // wodurch Matching-Aufgaben in der Lernsession mit der Choice-UI (statt der
-  // vue-draggable-Zuordnungskomponente) gerendert und dabei falsch angezeigt
-  // wurden, da die Konfiguration (categories/items) nicht zu optionRows passt.
+  // Gespeicherte Zuordnungsaufgaben tragen teils den älteren Typ 'matching'.
   if (value === QuestionType.Matching || value === 'matching') {
     return QuestionType.Matching
   }

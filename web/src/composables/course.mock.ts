@@ -1,11 +1,6 @@
 import type Course from '@/model/Course'
 
-/**
- * Dummy-Kurs "Datenbanksysteme", für den bereits Beispiel-Kompetenzen und
- * -Aufgaben modelliert wurden (siehe `competencyGraph.mock.ts` / `question.mock.ts`).
- * Bis eine echte Kurs-Domain existiert, dient dieser Mock als Datenquelle für
- * die Kursauswahl im Frontend (z.B. HomeView).
- */
+/** Fester Kurs, solange es keine Kursverwaltung gibt. */
 export const courseMocks: Course[] = [
   {
     id: 1,

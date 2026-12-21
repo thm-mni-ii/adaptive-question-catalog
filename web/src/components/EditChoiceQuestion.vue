@@ -1,12 +1,11 @@
 <script setup lang="ts">
-import { ref, watch, onMounted } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 import type Question from '@/model/Question'
 import type { Choice } from '@/model/questionTypes/Choice'
-import QuestionType from '@/enums/QuestionType'
+import { createConfiguration } from '@/composables/questionDraft'
 
 const props = defineProps<{
   question: Question
-  isNew?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -17,23 +16,10 @@ function isChoiceConfiguration(config: any): config is Choice {
   return config && typeof config === 'object' && Array.isArray(config.optionRows)
 }
 
-function createDefaultChoiceConfig(): Choice {
-  return {
-    answerMode: 'single',
-    multipleRow: false,
-    multipleColumn: false,
-    answerColumns: [{ id: 1, name: '' }],
-    optionRows: [
-      { id: 1, text: '', correctAnswers: [] },
-      { id: 2, text: '', correctAnswers: [] }
-    ]
-  }
-}
-
 function normalizeChoiceQuestion(q: Question): Question {
   const copy = JSON.parse(JSON.stringify(q)) as Question
   if (!isChoiceConfiguration(copy.questionConfiguration)) {
-    copy.questionConfiguration = createDefaultChoiceConfig()
+    copy.questionConfiguration = createConfiguration('Choice')
   } else {
     const correctRowCount = copy.questionConfiguration.optionRows.filter(
       (row) => row.correctAnswers?.length > 0
@@ -125,43 +111,30 @@ const toggleCorrectAnswer = (optionIndex: number, isSelected: boolean) => {
   }
 }
 
-onMounted(() => {
-  if (
-    props.isNew &&
-    (!props.question.questionConfiguration || !isChoiceConfiguration(props.question.questionConfiguration))
-  ) {
-    localQuestion.value = {
-      text: props.question.text ?? '',
-      competencyIds: props.question.competencyIds ?? [],
-      questionType: QuestionType.Choice,
-      difficulty: props.question.difficulty ?? 0.5,
-      questionConfiguration: createDefaultChoiceConfig()
-    } as Question
-  }
-})
+/** Enter springt zur nächsten Antwort und legt am Ende eine neue an. */
+const focusNextOption = async (index: number) => {
+  if (index === localQuestion.value.questionConfiguration.optionRows.length - 1) addOptionRow()
+  await nextTick()
+  document.getElementById(`answer-${index + 1}`)?.focus()
+}
 </script>
 
 <template>
   <div class="mt-4">
-    <v-alert type="info" variant="tonal" density="comfortable" class="mb-4">
-      Lege fest, ob eine oder mehrere Antworten ausgewählt werden können. Markiere anschließend die
-      richtige Antwortoption.
-    </v-alert>
-
     <v-radio-group
       v-model="localQuestion.questionConfiguration.answerMode"
-      label="Antwortmodus"
       inline
       hide-details
-      class="mb-4"
+      color="primary"
+      class="mb-3"
     >
-      <v-radio label="Genau eine Antwort" value="single" />
-      <v-radio label="Mehrere Antworten möglich" value="multiple" />
+      <v-radio label="Eine richtige Antwort" value="single" />
+      <v-radio label="Mehrere richtige Antworten" value="multiple" />
     </v-radio-group>
 
-    <div class="d-flex align-center justify-space-between mb-2">
-      <h3 class="text-subtitle-1 font-weight-medium">Antwortoptionen</h3>
-    </div>
+    <p class="text-body-2 text-medium-emphasis mb-3">
+      Richtige Antworten links anhaken. Leere Zeilen werden nicht gespeichert.
+    </p>
 
     <div
       v-for="(option, optionIndex) in localQuestion.questionConfiguration.optionRows"
@@ -173,25 +146,30 @@ onMounted(() => {
         color="primary"
         density="compact"
         hide-details
+        :aria-label="`Antwort ${optionIndex + 1} ist richtig`"
         class="flex-shrink-0"
         @update:model-value="(val) => toggleCorrectAnswer(optionIndex, !!val)"
       >
         <v-tooltip activator="parent" location="top">Als richtige Antwort markieren</v-tooltip>
       </v-checkbox>
 
-      <v-text-field
+      <v-textarea
+        :id="`answer-${optionIndex}`"
         v-model="option.text"
+        variant="outlined"
+        rows="1"
+        auto-grow
         :label="`Antwort ${optionIndex + 1}`"
         density="compact"
         hide-details
-        required
+        @keydown.enter.prevent="focusNextOption(optionIndex)"
       />
 
       <v-btn
         icon="mdi-delete-outline"
         variant="text"
         density="comfortable"
-        color="error"
+        :aria-label="`Antwort ${optionIndex + 1} entfernen`"
         :disabled="localQuestion.questionConfiguration.optionRows.length <= 1"
         @click="deleteOption(optionIndex)"
       >

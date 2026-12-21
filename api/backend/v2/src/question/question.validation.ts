@@ -2,11 +2,7 @@ import { ValidationError } from "../shared/errors";
 import { QuestionInput, QuestionUpdate } from "./question.model";
 
 const RELATIONS = ["required", "supporting"] as const;
-// Analog zum Frontend (siehe EditQuestion.vue): der Seed-/Legacy-Datenbestand
-// verwendet den Fragetyp-String "matching" (lowercase), während neu über die
-// UI angelegte Fragen das Enum "Matching" senden. Beide Formen müssen die
-// Matching-Konfiguration (categories/items) validieren, sonst können
-// Matching-Fragen ohne `items` gespeichert werden.
+// Ältere Daten verwenden "matching", neue Aufgaben "Matching". Beide brauchen dieselbe Prüfung.
 const MATCHING_QUESTION_TYPES = new Set(["Matching", "matching"]);
 
 function assertString(value: unknown, field: string): asserts value is string {
@@ -93,7 +89,6 @@ function assertMatchingConfiguration(value: unknown): void {
   }
 }
 
-/** Validiert die Pflichtfelder für eine neu anzulegende Question. */
 export function validateQuestionInput(body: unknown): QuestionInput {
   if (typeof body !== "object" || body === null) {
     throw new ValidationError("Request body must be an object");
@@ -137,7 +132,6 @@ export function validateQuestionInput(body: unknown): QuestionInput {
   };
 }
 
-/** Validiert Teil-Updates für eine bestehende Question (PATCH/PUT-Semantik). */
 export function validateQuestionUpdate(body: unknown): QuestionUpdate {
   if (typeof body !== "object" || body === null) {
     throw new ValidationError("Request body must be an object");

@@ -13,7 +13,6 @@ const collect = (directory) =>
   })
 const files = [
   ...collect(join(root, 'src')),
-  ...collect(join(root, 'tests')),
   ...collect(join(root, 'evaluation'))
 ]
 const require = createRequire(import.meta.url)

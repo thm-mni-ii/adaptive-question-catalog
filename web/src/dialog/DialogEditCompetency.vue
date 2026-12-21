@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, nextTick, onMounted } from 'vue'
 import type { Competency, CompetencyPrerequisite } from '@/model/types'
 import competencyService from '@/services/competency.service'
+import { apiErrorMessage } from '@/services/apiErrorMessage'
 import DialogConfirm from '@/dialog/DialogConfirm.vue'
 
 const editCompetencyDialog = ref(false)
@@ -10,13 +11,12 @@ const dialogConfirm = ref<typeof DialogConfirm>()
 const isNew = ref<boolean>(true)
 const competencyId = ref<string | undefined>(undefined)
 
-/**
- * Steuert, ob beim Speichern der echte Backend-Call (competencyService)
- * ausgeführt wird. Bei false wird die angelegte/bearbeitete Kompetenz über den
- * Resolve-Wert des `openDialog`-Promise nach oben gereicht.
- */
-const persist = ref<boolean>(true)
 const allowDelete = ref(true)
+const isSaving = ref(false)
+const wasSubmitted = ref(false)
+const nameField = ref<{ focus: () => void }>()
+/** Zuletzt mit „Anlegen und weitere“ gespeicherte Kompetenz. */
+const lastCreated = ref<Competency>()
 
 const competency = ref<Omit<Competency, 'id'>>({
   name: '',
@@ -25,7 +25,6 @@ const competency = ref<Omit<Competency, 'id'>>({
   prerequisites: []
 })
 
-// Alle existierenden Competencies, z.B. für Parent-Auswahl und Prerequisites.
 const allCompetencies = ref<Competency[]>([])
 
 const snackbar = ref({
@@ -41,10 +40,7 @@ const openSnackbar = (text: string, color = 'red') => {
   snackbar.value.show = true
 }
 
-/**
- * Alle Nachkommen einer Competency (rekursiv), damit sie weder als eigener
- * Parent noch als eigenes Prerequisite auswählbar sind (verhindert Zyklen).
- */
+/** Unterkompetenzen sind weder als Obergruppe noch als Voraussetzung wählbar, sonst entstünden Kreise. */
 const descendantIds = (rootId: string): Set<string> => {
   const result = new Set<string>()
   const visit = (parentId: string) => {
@@ -66,10 +62,6 @@ const excludedIds = computed(() => {
   return new Set([competencyId.value, ...descendantIds(competencyId.value)])
 })
 
-/**
- * Nach Baum sortierte, flache Liste (Depth-First) mit Tiefenangabe für die
- * Einrückung in den Auswahl-Dropdowns (Parent / Prerequisites).
- */
 const orderedCompetencies = computed(() => {
   const byParent = new Map<string | null, Competency[]>()
   for (const item of allCompetencies.value) {
@@ -131,42 +123,24 @@ const loadCompetencies = async () => {
 }
 
 const nameValidationError = computed(() =>
-  competency.value.name.trim().length === 0 ? 'Name ist erforderlich' : ''
+  competency.value.name.trim().length === 0 ? 'Der Name fehlt.' : ''
 )
 
-// Promise resolve
 const resolvePromise = ref<Function | undefined>(undefined)
 
-/**
- * @param editCompetency Zu bearbeitende Kompetenz, oder undefined für "neu erstellen".
- * @param options.persist Ob beim Speichern der echte Backend-Call ausgeführt wird
- * (default true). Auf false setzen, wenn die Kompetenz nicht im Backend
- * gespeichert werden soll.
- * @param options.competencies Vorhandene Kompetenzen für Parent-/Prerequisite-
- * Auswahl, wenn `persist=false` und daher nicht per Backend-Call geladen wird.
- * @param options.presetParentId Vorbelegter Parent für eine neue Kompetenz,
- * z.B. wenn "Unterkompetenz hinzufügen" direkt aus dem Detail-Panel einer
- * bereits ausgewählten Kompetenz heraus aufgerufen wird. Wird ignoriert,
- * wenn eine bestehende Kompetenz bearbeitet wird.
- */
 const openDialog = (
   editCompetency?: Competency,
   options?: {
-    persist?: boolean
-    competencies?: Competency[]
     presetParentId?: string | null
     courseIds?: string[]
     allowDelete?: boolean
   }
 ) => {
-  persist.value = options?.persist ?? true
+  wasSubmitted.value = false
+  lastCreated.value = undefined
   allowDelete.value = options?.allowDelete ?? true
 
-  if (persist.value) {
-    loadCompetencies()
-  } else {
-    allCompetencies.value = options?.competencies ?? []
-  }
+  loadCompetencies()
 
   if (editCompetency) {
     const { id, ...rest } = editCompetency
@@ -199,28 +173,31 @@ const _confirm = (result: Competency | boolean = true) => {
 
 const _cancel = () => {
   editCompetencyDialog.value = false
-  resolvePromise.value && resolvePromise.value(false)
+  // Bereits Gespeichertes muss auch nach „Abbrechen“ in der Übersicht erscheinen.
+  resolvePromise.value && resolvePromise.value(lastCreated.value ?? false)
 }
 
-const createCompetency = () => {
-  if (!persist.value) {
-    const localCompetency: Competency = {
+const createCompetency = async (createNext: boolean) => {
+  isSaving.value = true
+  try {
+    const { data } = await competencyService.createCompetency({
       ...competency.value,
-      id: `local-${crypto.randomUUID()}`
-    }
-    _confirm(localCompetency)
-    return
+      name: competency.value.name.trim()
+    })
+    if (!createNext) return _confirm(data)
+    lastCreated.value = data
+    allCompetencies.value = [...allCompetencies.value, data]
+    competency.value = { ...competency.value, name: '', description: '', prerequisites: [] }
+    wasSubmitted.value = false
+    openSnackbar(`„${data.name}“ angelegt.`, 'success')
+    await nextTick()
+    nameField.value?.focus()
+  } catch (error) {
+    console.error(error)
+    openSnackbar('Fehler beim Anlegen der Kompetenz: ' + apiErrorMessage(error))
+  } finally {
+    isSaving.value = false
   }
-
-  competencyService
-    .createCompetency(competency.value)
-    .then((res) => {
-      _confirm(res.data)
-    })
-    .catch((error) => {
-      console.error(error)
-      openSnackbar('Fehler beim Anlegen der Kompetenz: ' + error.response?.data)
-    })
 }
 
 const updateCompetency = () => {
@@ -228,11 +205,7 @@ const updateCompetency = () => {
     return
   }
 
-  if (!persist.value) {
-    _confirm({ id: competencyId.value, ...competency.value })
-    return
-  }
-
+  isSaving.value = true
   competencyService
     .updateCompetency(competencyId.value, competency.value)
     .then((res) => {
@@ -240,23 +213,27 @@ const updateCompetency = () => {
     })
     .catch((error) => {
       console.error(error)
-      openSnackbar('Fehler beim Aktualisieren der Kompetenz: ' + error.response?.data)
+      openSnackbar('Fehler beim Aktualisieren der Kompetenz: ' + apiErrorMessage(error))
+    })
+    .finally(() => {
+      isSaving.value = false
     })
 }
 
-const handleSubmit = () => {
-  if (nameValidationError.value) {
+const handleSubmit = (createNext = false) => {
+  wasSubmitted.value = true
+  if (nameValidationError.value || isSaving.value) {
     return
   }
   if (isNew.value) {
-    createCompetency()
+    void createCompetency(createNext)
   } else {
     updateCompetency()
   }
 }
 
 const deleteCompetency = async () => {
-  if (!competencyId.value || !dialogConfirm.value || !persist.value) {
+  if (!competencyId.value || !dialogConfirm.value) {
     return
   }
   const confirmed = await dialogConfirm.value.openDialog(
@@ -274,7 +251,7 @@ const deleteCompetency = async () => {
     })
     .catch((error) => {
       console.error(error)
-      openSnackbar('Fehler beim Löschen der Kompetenz: ' + error.response?.data)
+      openSnackbar('Fehler beim Löschen der Kompetenz: ' + apiErrorMessage(error))
     })
 }
 
@@ -282,7 +259,6 @@ onMounted(() => {
   loadCompetencies()
 })
 
-// define expose
 defineExpose({
   openDialog
 })
@@ -298,40 +274,54 @@ defineExpose({
     {{ snackbar.text }}
 
     <template #actions>
-      <v-btn color="gray" variant="text" @click="snackbar.show = false"> Close </v-btn>
+      <v-btn color="gray" variant="text" @click="snackbar.show = false"> Schließen </v-btn>
     </template>
   </v-snackbar>
 
   <DialogConfirm ref="dialogConfirm" />
 
-  <v-dialog v-model="editCompetencyDialog" class="w-100 w-md-75">
-    <v-card>
-      <v-card-title class="d-flex justify-space-between align-center">
-        <span class="text-h5 font-weight-medium text-primary">
-          {{ isNew ? 'Neue Kompetenz anlegen' : 'Kompetenz bearbeiten' }}
-        </span>
-        <v-btn icon variant="text" @click="_cancel">
-          <v-icon>mdi-close</v-icon>
-        </v-btn>
+  <!-- Ein Klick daneben soll keine Eingaben verwerfen. -->
+  <v-dialog
+    :model-value="editCompetencyDialog"
+    :persistent="!!competency.name.trim()"
+    max-width="640"
+    scrollable
+    @update:model-value="!$event && _cancel()"
+  >
+    <v-card rounded="lg">
+      <v-card-title class="d-flex align-center pl-6 pr-3 pt-4">
+        {{
+          !isNew
+            ? 'Kompetenz bearbeiten'
+            : competency.parentId
+              ? 'Neue Unterkompetenz'
+              : 'Neue Kompetenz'
+        }}
+        <v-spacer />
+        <v-btn icon="mdi-close" variant="text" aria-label="Schließen" @click="_cancel" />
       </v-card-title>
 
-      <v-divider></v-divider>
-
-      <v-card-text class="mt-2">
-        <v-form>
+      <v-card-text class="px-6 pt-2">
+        <v-form id="competency-form" @submit.prevent="handleSubmit()">
           <v-text-field
+            ref="nameField"
             v-model="competency.name"
             label="Name"
-            :error-messages="nameValidationError ? [nameValidationError] : []"
-            required
-          ></v-text-field>
+            placeholder="Was sollen Lernende können?"
+            variant="outlined"
+            autofocus
+            :error-messages="wasSubmitted && nameValidationError ? [nameValidationError] : []"
+            class="mb-2"
+          />
 
           <v-textarea
             v-model="competency.description"
-            label="Beschreibung"
+            label="Beschreibung (optional)"
+            variant="outlined"
             auto-grow
             rows="2"
-          ></v-textarea>
+            class="mb-2"
+          />
 
           <v-select
             v-model="competency.parentId"
@@ -339,9 +329,8 @@ defineExpose({
             item-title="competency.name"
             item-value="competency.id"
             item-color="primary"
-            label="Übergeordnete Kompetenz"
-            prepend-icon="mdi-family-tree"
-            variant="solo"
+            label="Übergeordnete Kompetenz (optional)"
+            variant="outlined"
             clearable
           >
             <template #item="{ props: itemProps, item }">
@@ -358,27 +347,16 @@ defineExpose({
             </template>
           </v-select>
 
-          <div class="d-flex align-center mb-1 mt-2">
-            <span class="text-caption text-medium-emphasis">Voraussetzungen</span>
-            <v-tooltip location="right" max-width="320">
-              <template #activator="{ props: tooltipProps }">
-                <v-icon v-bind="tooltipProps" size="16" class="ml-1" color="grey-darken-1">
-                  mdi-information-outline
-                </v-icon>
-              </template>
-              Kompetenzen, die diese Kompetenz selbst voraussetzen (direkt oder über eine
-              Kette), stehen hier nicht zur Auswahl - das würde eine zyklische Abhängigkeit
-              erzeugen.
-            </v-tooltip>
-          </div>
           <v-select
             v-model="prerequisiteCompetencyIds"
             :items="orderedCompetencies"
             item-title="competency.name"
             item-color="primary"
             item-value="competency.id"
-            prepend-icon="mdi-arrow-decision-outline"
-            variant="solo"
+            label="Voraussetzungen (optional)"
+            hint="Kompetenzen, die vorher sitzen sollten."
+            persistent-hint
+            variant="outlined"
             chips
             clearable
             closable-chips
@@ -424,18 +402,37 @@ defineExpose({
         </v-form>
       </v-card-text>
 
-      <v-card-actions class="justify-end">
+      <v-card-actions class="flex-wrap ga-2 px-6 pb-5">
         <v-btn
-          v-if="!isNew && persist && allowDelete"
-          color="red"
+          v-if="!isNew && allowDelete"
+          color="error"
           variant="text"
-          class="mr-auto"
           @click="deleteCompetency"
         >
           Löschen
         </v-btn>
-        <v-btn variant="text" @click="_cancel">Abbrechen</v-btn>
-        <v-btn color="primary" @click="handleSubmit">{{ isNew ? 'Hinzufügen' : 'Speichern' }}</v-btn>
+        <v-spacer />
+        <v-btn variant="text" :disabled="isSaving" @click="_cancel">
+          {{ lastCreated ? 'Fertig' : 'Abbrechen' }}
+        </v-btn>
+        <v-btn
+          v-if="isNew"
+          variant="tonal"
+          color="primary"
+          :disabled="isSaving"
+          @click="handleSubmit(true)"
+        >
+          Anlegen und weitere
+        </v-btn>
+        <v-btn
+          type="submit"
+          form="competency-form"
+          variant="flat"
+          color="primary"
+          :loading="isSaving"
+        >
+          {{ isNew ? 'Anlegen' : 'Speichern' }}
+        </v-btn>
       </v-card-actions>
     </v-card>
   </v-dialog>

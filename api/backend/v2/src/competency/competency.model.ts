@@ -1,7 +1,3 @@
-/**
- * Competency-DTOs für v2. Orientiert an web/src/model/types.ts `Competency`.
- */
-
 export interface CompetencyPrerequisite {
   competencyId: string;
   minimumMastery: number;

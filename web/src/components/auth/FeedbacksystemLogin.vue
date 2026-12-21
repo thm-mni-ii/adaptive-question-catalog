@@ -3,10 +3,10 @@
     <v-card class="pa-6" max-width="640" width="100%">
       <v-card-title class="text-wrap">Adaptive Question Catalog – Anmeldung</v-card-title>
       <v-card-text>
-        <p>Die Anmeldung erfolgt über das Feedbacksystem (FBS). Für den Fragenkatalog brauchst du kein eigenes Passwort.</p>
+        <p>Die Anmeldung erfolgt über das Feedbacksystem (FBS). Der Fragenkatalog braucht kein eigenes Passwort.</p>
         <v-alert v-if="error" type="error" class="my-4">{{ error }}</v-alert>
-        <p class="my-4">Im FBS: Melde dich dort an und öffne „Adaptive Question Catalog“ in der Navigation. Deine Sitzung wird automatisch übernommen.</p>
-        <p class="my-4">Direkter Aufruf: Der Button führt dich zur FBS-Anmeldung. Nach erfolgreicher Anmeldung kehrst du hierher zurück.</p>
+        <p class="my-4">Im FBS: Dort anmelden und „Adaptive Question Catalog“ in der Navigation öffnen. Die Sitzung wird automatisch übernommen.</p>
+        <p class="my-4">Direkter Aufruf: Der Button führt zur FBS-Anmeldung und nach erfolgreicher Anmeldung hierher zurück.</p>
         <v-btn color="primary" :loading="busy" @click="connect">{{ isEmbedded ? 'Verbindung erneut herstellen' : 'Über das FBS anmelden' }}</v-btn>
         <p class="mt-4"><a v-if="fbsOrigin" :href="fbsOrigin" target="_blank" rel="noopener noreferrer">Feedbacksystem öffnen: {{ fbsOrigin }}</a></p>
         <v-expansion-panels class="mt-6">
@@ -30,7 +30,7 @@ docker compose ps</code></pre>
                 <p class="mt-3">Als Admin die <a href="http://localhost:8083/admin/apps" target="_blank" rel="noopener noreferrer">Anwendungsverwaltung</a> öffnen und „Neue Anwendung registrieren“ wählen. Die folgenden Werte passen zur lokalen Konfiguration dieses Fragenkatalogs:</p>
               </template>
               <template v-else>
-                <p class="mt-3">Für die Anmeldung dein Konto beim angebundenen FBS verwenden. Wenn die Anwendung dort fehlt oder der Login fehlschlägt, wende dich an die Administration.</p>
+                <p class="mt-3">Für die Anmeldung das Konto beim angebundenen FBS verwenden. Wenn die Anwendung dort fehlt oder der Login fehlschlägt, hilft die Administration.</p>
                 <h3 class="mt-4">Einrichtung durch die Administration</h3>
                 <p class="mt-3">Im produktiven FBS mit einem Administratorkonto die Anwendungsverwaltung öffnen und einen aktiven Provider mit den folgenden öffentlichen URLs registrieren. Die Anwendung muss über HTTPS erreichbar sein.</p>
                 <p v-if="appManagementUrl" class="mt-3"><a :href="appManagementUrl" target="_blank" rel="noopener noreferrer">FBS-Anwendungsverwaltung öffnen</a></p>

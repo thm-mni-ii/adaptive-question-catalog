@@ -1,14 +1,6 @@
 /**
- * Session-DTOs für v2. Orientiert an web/src/model/types.ts `StudySession`.
- *
- * `history` wird bewusst NICHT übernommen: Der Antwortverlauf wird beim Laden
- * einer Session aus den separat gespeicherten `QuestionAttempt`-Datensätzen
- * rekonstruiert, um keine redundanten/inkonsistenten Daten zu persistieren
- * (siehe questionAttempt.model.ts).
- *
- * Zeitstempel bleiben `number` (Unix-Millis), identisch zum Frontend-Modell;
- * die Umwandlung zu Mongo-`Date` passiert ausschließlich in
- * `session.repository.ts`.
+ * Ohne `history`: Der Verlauf entsteht beim Laden aus den gespeicherten
+ * Antworten, damit beide nicht auseinanderlaufen.
  */
 
 export interface CompetencyState {
@@ -21,7 +13,6 @@ export interface CompetencyState {
 export interface StudySession {
   id: string;
   studentId: string;
-  /** Optionale Kurs-Zuordnung, z.B. für späteres Reporting nach Kurs. */
   courseId?: string | null;
   algorithm: {
     configuration: StudyAlgorithmConfig;
@@ -43,9 +34,5 @@ export interface StudySession {
 export type StudySessionInput = Omit<StudySession, "id" | "algorithm">;
 export type StudySessionCreate = StudySessionInput & Pick<StudySession, "algorithm">;
 
-/**
- * Vollständiger Ersatz des Session-Zustands (kein partielles PATCH), analog
- * zum bestehenden Frontend-Repository-Interface (`saveSession`).
- */
 export type StudySessionReplace = Omit<StudySession, "id" | "studentId" | "algorithm">;
 import { StudyAlgorithmConfig } from "../studyConfiguration/studyAlgorithmConfig";

@@ -3,11 +3,6 @@ import { AnswerEvaluation, QuestionAttempt, QuestionAttemptInput } from "./quest
 import { ConflictError } from "../shared/errors";
 import type { StudySessionReplace } from "./session.model";
 
-/**
- * Mongo-Dokument für ein Lernereignis. `submittedAt` wird als `Date`
- * gespeichert, aber beim Lesen zu `number` (Unix-Millis) konvertiert, damit
- * das Domänenmodell (`QuestionAttempt`) unverändert bleibt.
- */
 interface QuestionAttemptDocument {
   clientAttemptId?: string;
   sessionStateAfter?: StudySessionReplace;

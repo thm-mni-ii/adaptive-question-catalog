@@ -1,5 +1,5 @@
 import authService from '@/services/auth/auth.service'
-import { isEmbedded, startFbsBridge, requestFbsToken, fbsTargetPath, fbsConnectionError } from '@/services/auth/fbsBridge'
+import { isEmbedded, startFbsBridge, requestFbsToken, reportFbsRoute, fbsTargetPath, fbsConnectionError } from '@/services/auth/fbsBridge'
 import { isFeedbacksystemCallback, completeFeedbacksystemSignIn, renewFeedbacksystemToken } from '@/services/auth/fbsOidc'
 import { createRouter, createWebHistory } from 'vue-router'
 import HomeView from '../views/HomeView.vue'
@@ -16,24 +16,12 @@ const router = createRouter({
       component: HomeView
     },
     {
-      // Globaler, kursunabhängiger Aufgabenpool: Kompetenzen und Aufgaben werden
-      // hier angelegt und später einzelnen Kursen zugeordnet.
       path: '/pool',
       name: 'questionPool',
       component: () => import('../views/QuestionOverviewView.vue'),
-      meta: { requiresAdmin: true }
+      meta: { requiresEditor: true }
     },
     {
-      // Dozenten-Sandbox zum Simulieren von Algorithmus + Aufgabenpool, bevor
-      // eine Konfiguration für Studenten live geschaltet wird.
-      path: '/lab',
-      name: 'AlgorithmLab',
-      component: () => import('../views/AlgorithmLabView.vue'),
-      meta: { requiresAdmin: true }
-    },
-    {
-      // Kurs-Workspace: gemeinsamer Rahmen (Kopfzeile + kursbezogene
-      // Unternavigation) für alle Ansichten, die zu genau einem Kurs gehören.
       path: '/courses/:courseId',
       component: () => import('../views/CourseWorkspaceView.vue'),
       children: [
@@ -45,19 +33,37 @@ const router = createRouter({
         {
           path: 'competencies',
           name: 'courseCompetencies',
-          component: () => import('../views/CompetencyGraphView.vue')
+          component: () => import('../views/StudyCourseView.vue'),
+          // Keine eigene Seite mehr: Kompetenzen stehen bei den Inhalten des Kurses.
+          beforeEnter: (to) => ({
+            name: useAuthStore().canEdit ? 'courseQuestions' : 'studyCourse',
+            params: to.params,
+            query: to.query
+          })
         },
         {
           path: 'questions',
           name: 'courseQuestions',
           component: () => import('../views/CourseQuestionsView.vue'),
-          meta: { requiresAdmin: true }
+          meta: { requiresEditor: true }
+        },
+        {
+          path: 'questions/new',
+          name: 'questionCreate',
+          component: () => import('../views/CourseQuestionEditorView.vue'),
+          meta: { requiresEditor: true }
+        },
+        {
+          path: 'questions/:questionId',
+          name: 'questionEdit',
+          component: () => import('../views/CourseQuestionEditorView.vue'),
+          meta: { requiresEditor: true }
         },
         {
           path: 'settings',
           name: 'courseSettings',
           component: () => import('../views/CourseSettingsView.vue'),
-          meta: { requiresAdmin: true }
+          meta: { requiresEditor: true }
         },
         {
           path: 'session/:sessionId',
@@ -66,11 +72,6 @@ const router = createRouter({
         }
       ]
     }
-    // {
-    //   path: "/:pathMatch(.*)*",
-    //   name: "not-found",
-    //   component: () => import("../views/NotFoundView.vue"),
-    // },
   ]
 })
 
@@ -93,7 +94,10 @@ router.beforeEach(async (to) => {
     auth.clearToken()
     return { path: '/login', query: { returnTo: to.fullPath } }
   }
-  if (to.meta.requiresAdmin && auth.decodedToken?.globalRole !== 'ADMIN') return { name: 'home', query: { forbidden: '1' } }
+  if (to.meta.requiresEditor && !auth.canEdit) return { name: 'home', query: { forbidden: '1' } }
   return true
+})
+router.afterEach((to, _from, failure) => {
+  if (!failure) reportFbsRoute(to.path)
 })
 export default router
